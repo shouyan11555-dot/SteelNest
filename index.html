@@ -43,6 +43,10 @@ header .mut{color:#a8adb5}
 header input{background:#1f2124;border-color:#3a3d42;color:#ecedef}
 .set .big input{border:2px solid var(--acc);font-weight:700;font-size:20px}
 </style>
+<div id="storageAlert" class="card" role="alert" hidden style="position:sticky;top:0;z-index:1000">
+ <span id="storageMessage" class="warn"></span>
+ <button id="retrySave" hidden>保存を再試行 / 重试保存</button>
+</div>
 <header class="band">
  <div class="wrap">
   <h1 style="color:#ff7900">SteelNest</h1><div class="mut">Ver.0.6.2</div>
@@ -163,14 +167,86 @@ const RB={5:{"3R25V":8.0,"6R32V":8.8},6:{"3R25V":9.4},8:{"3R25V":12.0,"3R32V":12
 13:{"3R50V":19.7,"6R50V":20.0,"3R40V":19.3},14:{"10R50V":22.2,"3R50V":21.0},16:{"3R50V":22.8,"6R50V":24.5,"10R80V":24.5},19:{"10R80V":27.0},20:{"10R80V":29.5},21:{"10R80V":31.5}};
 const KEY="cutplan-independent-v01";
 const def=()=>({dstock:"6000",kerf:3,trim:0,minrem:300,units:1,job:"",parts:[],specs:{}});
-let st;try{st=JSON.parse(localStorage.getItem(KEY))||def()}catch(e){st=def()}
+const storageAlert=document.getElementById("storageAlert");
+const retrySave=document.getElementById("retrySave");
+function storageError(message,retry=false){
+ document.getElementById("storageMessage").textContent=message;
+ document.getElementById("msg").textContent="";
+ retrySave.hidden=!retry;
+ storageAlert.hidden=false;
+}
+const record=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
+function validPlan(v){
+ return record(v)&&["kerf","trim","units","minrem"].every(k=>
+  !(k in v)||Number.isFinite(v[k])||(typeof v[k]==="string"&&v[k].trim()&&Number.isFinite(+v[k])))&&
+  (!("job" in v)||typeof v.job==="string")&&Array.isArray(v.parts)&&v.parts.every(p=>
+  record(p)&&typeof p.s==="string"&&Number.isFinite(p.l)&&Number.isFinite(p.q)&&
+  (p.a===undefined||Number.isFinite(p.a))&&(p.n===undefined||typeof p.n==="string"))&&
+  record(v.specs)&&Object.values(v.specs).every(c=>record(c)&&
+   ["stock","mat","rem","b","max","mode"].every(k=>c[k]==null||typeof c[k]==="string"||Number.isFinite(c[k])));
+}
+function validInventory(rows){
+ if(!Array.isArray(rows))return false;
+ const ids=new Set();
+ for(const r of rows){
+  if(!record(r)||typeof r.id!=="string"||!r.id.trim()||r.id==="manual"||ids.has(r.id)||
+     typeof r.spec!=="string"||typeof r.mat!=="string"||!Number.isFinite(r.len)||r.len<=0||
+     !Number.isInteger(r.qty)||r.qty<1||r.qty>1000)return false;
+  ids.add(r.id);
+ }
+ return true;
+}
+function readState(raw){
+ const v=JSON.parse(raw);
+ if(!validPlan(v)||["aiEnabled","reuse"].some(k=>k in v&&typeof v[k]!=="boolean")||
+    ("priority" in v&&typeof v.priority!=="string")||
+    ("inventory" in v&&!validInventory(v.inventory))||
+    ("history" in v&&(!Array.isArray(v.history)||!v.history.every(h=>
+     record(h)&&validPlan(h.snapshot)&&typeof h.report==="string"))))
+  throw Error("Invalid saved data");
+ return v;
+}
+let st=def(),baseline,locked=false;
+function protectOriginal(){
+ locked=true;
+ storageError("保存データを読み込めないか、他で変更されました。上書きを停止しました。元データを確認後、再読み込みしてください。 / 无法读取数据或数据已更改。已停止写入，请检查原数据后刷新。");
+}
+try{
+ baseline=localStorage.getItem(KEY);
+ if(baseline!==null)st=readState(baseline);
+}catch{protectOriginal()}
 st.aiEnabled??=true; st.inventory??=[]; st.history??=[]; st.priority??="material"; st.reuse??=true;
- const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+
+// Never install a proposed inventory/history change until the single write succeeds.
+function save(next=st){
+ if(locked)return false;
+ try{
+  if(localStorage.getItem(KEY)!==baseline){protectOriginal();return false}
+  const raw=JSON.stringify(next);
+  localStorage.setItem(KEY,raw);
+  baseline=raw;
+  st=next;
+  storageAlert.hidden=true;
+  return true;
+ }catch{
+  const editing=next===st;
+  storageError(editing
+   ?"保存に失敗しました。画面を閉じずに再試行してください。 / 保存失败，请勿关闭页面，请重试。"
+   :"保存に失敗しました。変更は未反映です。同じ操作を再試行してください。 / 保存失败，更改未生效，请重试原操作。",editing);
+  return false;
+ }
+}
+retrySave.onclick=()=>save();
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const f=v=>String(Math.round(v*1000)/1000);
 const $=id=>document.getElementById(id);
-const L=i=>String.fromCharCode(65+i);
-const msg=t=>{$("msg").textContent=t;clearTimeout(msg.t);msg.t=setTimeout(()=>$("msg").textContent="",3500)};
+function L(i){
+ let label="";
+ for(let n=i+1;n>0;n=Math.floor((n-1)/26))
+  label=String.fromCharCode(65+(n-1)%26)+label;
+ return label;
+}
+const msg=t=>{if(!storageAlert.hidden)return;$("msg").textContent=t;clearTimeout(msg.t);msg.t=setTimeout(()=>$("msg").textContent="",3500)};
 const ids=["dstock","kerf","trim","minrem","units","job"];
 function syncTop(){st.dstock??="6000";ids.forEach(k=>$(k).value=st[k]);$("units2").value=st.units}
 ids.forEach(k=>$(k).addEventListener("input",()=>{st[k]=$(k).type==="number"?+$(k).value:$(k).value;if(k==="dstock"){save();return}if(k==="units")$("units2").value=st.units;save();calc()}));
@@ -207,7 +283,12 @@ $("parts").addEventListener("input",e=>{const t=e.target;if(t.dataset.i===undefi
 $("parts").addEventListener("click",e=>{const d=e.target.dataset.del;if(d===undefined)return;st.parts.splice(+d,1);save();drawParts();drawSpecs();calc()});
 $("add").addEventListener("click",()=>{const l=st.parts[st.parts.length-1];st.parts.push({s:l?l.s:"",n:"",l:0,q:1,a:0});save();drawParts();calc();$("pn"+(st.parts.length-1)).focus()});
 $("clear").addEventListener("click",()=>{if(!$("clear").dataset.sure){$("clear").dataset.sure=1;$("clear").textContent="もう一度押すと消えます";setTimeout(()=>{delete $("clear").dataset.sure;$("clear").textContent="全部消す"},3000);return}st.parts=[];save();drawParts();drawSpecs();calc();delete $("clear").dataset.sure;$("clear").textContent="全部消す"});
-$("reset").addEventListener("click",()=>{const k=st.specs;st=def();st.parts=SAMPLE.map(r=>({s:r[0],n:r[1],l:r[2],q:r[3],a:r[4]}));st.job="450Dシートレッグ台車";st.specs=k;save();syncTop();drawParts();drawSpecs();calc();msg("見本に戻しました")});
+$("reset").addEventListener("click",()=>{
+ const next={...st};
+ next.parts=SAMPLE.map(r=>({s:r[0],n:r[1],l:r[2],q:r[3],a:r[4]}));
+ next.job="450Dシートレッグ台車";
+ if(!save(next))return;
+ syncTop();drawParts();drawSpecs();calc();msg("見本に戻しました")});
 
 // ---------- 計算 ----------
 // Internal lengths are integer micrometres. Saved data and presentation stay in mm.
@@ -435,7 +516,7 @@ function drawImp(){
 $("imp").addEventListener('input',e=>{const {i,k}=e.target.dataset;if(i===undefined)return;found[+i][k]=k==='use'?e.target.checked:e.target.value});
 function addFound(replace){const selected=found.filter(r=>r.use);if(!selected.length)return alert('原図と照合し、使う部品にチェックしてください。');if(selected.some(r=>!String(r.spec).trim()||!Number.isFinite(+r.length)||+r.length<=0||!Number.isSafeInteger(+r.qty)||+r.qty<=0||!Number.isFinite(+r.add)||+r.add<0))return alert('規格・長さ・数量・斜め加算を確認してください。');if(!confirm(`${selected.length}件を${replace?'置き換え':'追加'}して計算しますか？`))return;
  const stamp=Date.now();const rows=selected.map((r,i)=>({s:String(r.spec).trim(),n:`OCR-${stamp}-${i+1}`,l:+r.length,q:+r.qty,a:+r.add||0}));
- st.parts=replace?rows:st.parts.concat(rows);save();drawParts();drawSpecs();calc();selected.forEach(r=>r.use=false);drawImp();$('impst').textContent=`${rows.length}件を部品リストに反映し、材料取りを再計算しました。材質・定尺も確認してください。`;msg(`${rows.length}件を部品リストに入れました`);
+ if(!save({...st,parts:replace?rows:st.parts.concat(rows)}))return;drawParts();drawSpecs();calc();selected.forEach(r=>r.use=false);drawImp();$('impst').textContent=`${rows.length}件を部品リストに反映し、材料取りを再計算しました。材質・定尺も確認してください。`;msg(`${rows.length}件を部品リストに入れました`);
 }
 $('manualOCR').onclick=()=>{found.push({no:String(found.length+1),name:'手入力',spec:'',length:'',qty:'',add:0,use:false,note:'原図と照合'});drawImp()};
 $("impadd").addEventListener("click",()=>addFound(true));$("impapp").addEventListener("click",()=>addFound(false));
@@ -461,11 +542,45 @@ function uid(){return globalThis.crypto?.randomUUID?.()||Date.now().toString(36)
 function renderInventory(){ $('inventory').innerHTML=st.inventory.map(r=>`<div>${esc(r.spec)} / ${esc(r.mat)} / ${r.len}mm × ${r.qty}本 <button data-remove="${esc(r.id)}">削除</button></div>`).join('')||'残材なし';$('history').innerHTML=st.history.map((h,i)=>`<div>${esc(h.date)} ${esc(h.job)} <button data-load="${i}">呼出</button> <button data-sheet="${i}">指示書</button></div>`).join('')||'履歴なし';}
 $('priority').value=st.priority;$('reuse').checked=st.reuse;
 $('priority').onchange=()=>{st.priority=$('priority').value;specList().forEach(optimize);save();drawSpecs();calc()};$('reuse').onchange=()=>{st.reuse=$('reuse').checked;save();calc()};
-$('invAdd').onclick=()=>{const spec=$('invSpec').value.trim(),mat=$('invMat').value.trim(),len=+$('invLen').value,qty=+$('invQty').value;if(!spec||!mat||!Number.isFinite(len)||len<=0||!Number.isInteger(qty)||qty<1||qty>1000)return alert('規格・材質・長さ・本数を確認');st.inventory.push({id:uid(),spec,mat,len,qty});save();renderInventory();calc()};
-$('inventory').onclick=e=>{if(e.target.dataset.remove&&confirm('在庫を削除しますか？')){st.inventory=st.inventory.filter(r=>r.id!==e.target.dataset.remove);save();renderInventory();calc()}};
-$('finish').onclick=()=>{if(!last.length||last.some(r=>r.err)||!last.some(r=>r.pats.length))return alert('有効な切断計画がありません');if(!confirm('実際の切断が完了し、表示された残材寸法と一致していますか？ 在庫を更新します。'))return;const snapshot=JSON.parse(JSON.stringify({parts:st.parts,specs:st.specs,job:st.job,units:st.units,kerf:st.kerf,trim:st.trim,dstock:st.dstock,minrem:st.minrem}));const report=sheet();for(const r of last)for(const p of r.pats){if(p.source&&p.source!=='manual'){const row=st.inventory.find(x=>x.id===p.source);if(row)row.qty-=p.k*p.m}if(p.left>0&&p.left>=+st.minrem)st.inventory.push({id:uid(),spec:r.spec,mat:st.specs[r.spec].mat,len:Math.round(p.left*1000)/1000,qty:p.k*p.m});}st.inventory=st.inventory.filter(r=>r.qty>0);st.history.unshift({date:new Date().toLocaleString(),job:st.job,snapshot,report});st.parts=[];save();drawParts();drawSpecs();renderInventory();calc();};
-$('history').onclick=e=>{const d=e.target.dataset;if(d.load!==undefined&&confirm('現在の部品リストを履歴で置き換えますか？')){Object.assign(st,JSON.parse(JSON.stringify(st.history[+d.load].snapshot)));save();syncTop();drawParts();drawSpecs();calc()}if(d.sheet!==undefined)download('切断履歴.html',st.history[+d.sheet].report,'text/html')};
-$('backup').onclick=()=>download('cutplan-backup.json',JSON.stringify(st,null,2),'application/json');$('restore').onchange=async()=>{try{const v=JSON.parse(await $('restore').files[0].text());if(!Array.isArray(v.inventory)||!Array.isArray(v.history)||!Array.isArray(v.parts)||!v.specs||!v.inventory.every(r=>typeof r.id==='string'&&typeof r.spec==='string'&&typeof r.mat==='string'&&Number.isFinite(r.len)&&r.len>0&&Number.isInteger(r.qty)&&r.qty>0&&r.qty<=1000))throw Error();if(confirm('現在のデータを上書きしますか？')){localStorage.setItem(KEY,JSON.stringify(v));location.reload()}}catch(e){alert('バックアップ形式が不正です')}};
+$('invAdd').onclick=()=>{const spec=$('invSpec').value.trim(),mat=$('invMat').value.trim(),len=+$('invLen').value,qty=+$('invQty').value;if(!spec||!mat||!Number.isFinite(len)||len<=0||!Number.isInteger(qty)||qty<1||qty>1000)return alert('規格・材質・長さ・本数を確認');
+ const inventory=[...st.inventory,{id:uid(),spec,mat,len,qty}];
+ if(!save({...st,inventory}))return;
+ renderInventory();calc()};
+$('inventory').onclick=e=>{if(e.target.dataset.remove&&confirm('在庫を削除しますか？')){
+ const inventory=st.inventory.filter(r=>r.id!==e.target.dataset.remove);
+ if(!save({...st,inventory}))return;
+ renderInventory();calc()}};
+$('finish').onclick=()=>{if(!last.length||last.some(r=>r.err)||!last.some(r=>r.pats.length))return alert('有効な切断計画がありません');if(!confirm('実際の切断が完了し、表示された残材寸法と一致していますか？ 在庫を更新します。'))return;const snapshot=JSON.parse(JSON.stringify({parts:st.parts,specs:st.specs,job:st.job,units:st.units,kerf:st.kerf,trim:st.trim,dstock:st.dstock,minrem:st.minrem}));
+ const inventory=st.inventory.map(row=>({...row}));
+ for(const r of last)for(const p of r.pats){
+  if(p.source&&p.source!=='manual'){
+   const row=inventory.find(x=>x.id===p.source);
+   if(!row||row.qty<p.k*p.m)return alert("在庫不足 / 库存不足");
+   row.qty-=p.k*p.m;
+  }
+  if(p.left>0&&p.left>=+st.minrem)
+   inventory.push({id:uid(),spec:r.spec,mat:st.specs[r.spec].mat,len:Math.round(p.left*1000)/1000,qty:p.k*p.m});
+ }
+ const entry={date:new Date().toLocaleString(),job:st.job,snapshot,report:sheet()};
+ if(!save({...st,parts:[],inventory:inventory.filter(r=>r.qty>0),history:[entry,...st.history]}))return;
+ drawParts();drawSpecs();renderInventory();calc();};
+$('history').onclick=e=>{const d=e.target.dataset;if(d.load!==undefined&&confirm('現在の部品リストを履歴で置き換えますか？')){
+ const snapshot=st.history[+d.load].snapshot;
+ const next={...st};
+ for(const key of [...ids,"parts","specs"])if(key in snapshot)
+  next[key]=JSON.parse(JSON.stringify(snapshot[key]));
+ if(!save(next))return;
+ syncTop();drawParts();drawSpecs();calc()}if(d.sheet!==undefined)download('切断履歴.html',st.history[+d.sheet].report,'text/html')};
+$('backup').onclick=()=>download('cutplan-backup.json',JSON.stringify(st,null,2),'application/json');
+$('restore').onchange=async e=>{
+ const file=e.target.files[0];
+ e.target.value="";
+ if(!file||locked)return;
+ let next;
+ try{next=readState(await file.text())}
+ catch{return alert("バックアップ形式が不正です / 备份格式错误")}
+ if(confirm('現在のデータを上書きしますか？')&&save(next))location.reload();
+};
 syncTop();drawParts();drawSpecs();calc();renderInventory();
 let lw=0;const ro=new ResizeObserver(()=>{const w=$("out").clientWidth;if(Math.abs(w-lw)>8){lw=w;calc()}});ro.observe($("out"));
 

@@ -7,35 +7,54 @@ mcp = FastMCP("SteelNest", host="0.0.0.0", port=int(os.getenv("PORT","8787")), s
 class Part(BaseModel):
     spec: str = Field(min_length=1,max_length=100)
     material: str = Field(min_length=1,max_length=100)
-    length_mm: int = Field(gt=0,le=100000)
-    quantity: int = Field(gt=0,le=1000)
+    length_mm: float = Field(gt=0,le=100000)
+    quantity: int = Field(strict=True,gt=0,le=1000)
+
+def ticks(mm: float) -> int:
+    value = round(mm * 1000)
+    if value / 1000 != mm:
+        raise ValueError("寸法は小数3桁まで / 尺寸最多三位小数")
+    return value
+
 
 @mcp.tool()
-def calculate_cut_plan(parts: list[Part], stock_mm: int=6000, kerf_mm: int=3, trim_mm: int=0, confirmed: bool=False) -> dict:
+def calculate_cut_plan(parts: list[Part], stock_mm: float=6000, kerf_mm: float=3, trim_mm: float=0, confirmed: bool=False) -> dict:
     """Draft individual-bar cutting plan. Ask user to confirm all drawing dimensions, quantities, material and allowances first. Never guess unreadable values."""
     if not confirmed:
         return {"status":"review_required","parts":[p.model_dump() for p in parts]}
     if not 1 <= stock_mm <= 100000 or not 0 <= kerf_mm <= 100 or not 0 <= trim_mm < stock_mm or not parts or sum(p.quantity for p in parts)>5000:
         raise ValueError("Invalid inputs")
-    groups={}
+    stock, kerf, trim = map(ticks, (stock_mm, kerf_mm, trim_mm))
+    groups = {}
     for p in parts:
-        if p.length_mm+kerf_mm+trim_mm>stock_mm:
-            raise ValueError("Part exceeds stock: "+p.spec)
-        groups.setdefault((p.spec,p.material),[]).extend([p.length_mm]*p.quantity)
-    result=[]
-    for (spec,material), lengths in groups.items():
-        bars=[]
-        for length in sorted(lengths,reverse=True):
-            need=length+kerf_mm
-            eligible=[b for b in bars if b["remaining_mm"]>=need]
-            if eligible:
-                bar=min(eligible,key=lambda b:b["remaining_mm"])
-            else:
-                bar={"cuts_mm":[],"remaining_mm":stock_mm-trim_mm}
+        length = ticks(p.length_mm)
+        if length + kerf + trim > stock:
+            raise ValueError("切断代・端切り込みで定尺超過 / 含锯缝和切头后超长: " + p.spec)
+        groups.setdefault((p.spec, p.material), []).extend([length] * p.quantity)
+
+    result = []
+    for (spec, material), lengths in groups.items():
+        bars = []
+        for length in sorted(lengths, reverse=True):
+            cost = length + kerf
+            bar = min((b for b in bars if b["free"] >= cost),
+                      key=lambda b: b["free"], default=None)
+            if bar is None:
+                bar = {"cuts_mm": [], "free": stock - trim}
                 bars.append(bar)
-            bar["cuts_mm"].append(length)
-            bar["remaining_mm"]-=need
-        result.append({"spec":spec,"material":material,"bars":bars,"stock_count":len(bars)})
+            bar["cuts_mm"].append(length / 1000)
+            bar["free"] -= cost
+        made = sum(len(bar["cuts_mm"]) for bar in bars)
+        if made != len(lengths):
+            raise ValueError("数量不足: " + spec)
+        for bar in bars:
+            bar["remaining_mm"] = bar.pop("free") / 1000
+        result.append({
+            "spec": spec, "material": material, "bars": bars,
+            "stock_count": len(bars), "quantity": made,
+            "yield": sum(lengths) / (stock * len(bars)),
+            "cut_count": made + (len(bars) if trim else 0),
+        })
     return {"status":"draft","groups":result,"stock_mm":stock_mm,"kerf_mm":kerf_mm,"trim_mm":trim_mm,"note":"Best-fit heuristic; kerf per piece, trim once per bar. Verify before fabrication."}
 
 if __name__=="__main__":

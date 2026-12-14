@@ -21,6 +21,12 @@ def check(browser, url, width):
     }))""")
     page.reload()
     assert '切断 2回' in page.inner_text('#sum')
+    actions = ['#dlhtml', '#cp', '#dlcsv', '#finish']
+    assert all(page.is_disabled(button) for button in actions)
+    assert page.is_visible('#materialWarning')
+    page.fill('#sa0', 'TEST-M')
+    assert all(page.is_enabled(button) for button in actions)
+    assert page.is_hidden('#materialWarning')
     with page.expect_download() as download:
         page.click('#dlcsv')
     with download.value.path().open(encoding='utf-8-sig', newline='') as file:

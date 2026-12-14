@@ -144,6 +144,38 @@ def run(page, url):
     page.click('#add')
     page.fill('#ps1', '□77')
     assert not page.input_value('#sa1') and '候補' in page.get_attribute('#sa1', 'placeholder')
+    old = dict(snapshot=dict(BASE, specs={'S': dict(CFG, mat='')}), report='OLD')
+    inventory = [dict(spec='S', mat='M', id='old', len=900, qty=1)]
+    seed(dict(BASE, inventory=inventory, history=[old]))
+    reject('[data-sheet]', '材质')
+    page.click('#add')
+    page.fill('#ps1', '□77')
+    page.fill('#pn1', 'TEST-P')
+    page.fill('#pl1', '500')
+    assert not page.input_value('#sa1')
+    actions = ['#dlhtml', '#cp', '#dlcsv', '#finish']
+    for mat in ['', '　 ', '不明', '材質未確認', '未知', '待确认', 'UNKNOWN', '？', 'N/A']:
+        page.fill('#sa1', mat)
+        warning = page.inner_text('#materialWarning')
+        assert '□77' in warning and '概算' in warning and '材质' in warning
+        assert page.locator('#out .pat').count() >= 2
+        assert all(page.is_disabled(button) for button in actions)
+        page.evaluate("document.getElementById('finish').onclick()")
+        assert state()['inventory'] == inventory and state()['history'] == [old]
+    page.reload()
+    assert page.is_disabled('#finish')
+    page.fill('#invMat', '不明')
+    reject('#invAdd', '余料材质')
+    page.fill('#sa1', 'TEST-M')
+    assert all(page.is_enabled(button) for button in actions)
+    assert page.is_hidden('#materialWarning')
+    page.click('#finish')
+    page.reload()
+    saved = state()
+    assert saved['history'][1:] == [old] and len(saved['history']) == 2
+    assert any(r['spec'] == '□77' and r['mat'] == 'TEST-M' for r in saved['inventory'])
+    assert all(r['mat'] in ('M', 'TEST-M') for r in saved['inventory'])
+    print('PASS material hold, unchanged stock/history and recovery')
     assert not errors, errors
     print('PASS OCR missing fields, manual corrections and suggestion-only material')
 

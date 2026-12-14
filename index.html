@@ -131,6 +131,7 @@ details.nest{margin-top:10px}details.nest summary{cursor:pointer;font-weight:700
    <button id="cp">コピー</button>
    <span id="msg" class="mut" aria-live="polite"></span>
   </div>
+  <div id="materialWarning" class="warn" role="alert" hidden></div>
   <div id="sum" class="sum"></div>
   <div id="out" class="res"></div>
  </div>
@@ -330,6 +331,11 @@ function checkCounts(need,pats){
  for(const [key,v] of Object.entries(need))
   if(v.made<v.need)throw Error(key+"：数量不足 "+v.made+" / "+v.need);
 }
+function missingMaterial(value){
+ if(typeof value!=="string")return true;
+ const mat=value.normalize("NFKC").replace(/[\s\u200B-\u200D]/g,"");
+ return !mat||/^(?:[-?—–ー_/]+|(?:材質|材质)?(?:不明|未確認|要確認|未記載|未入力|未定|未指定|なし|未知|未确认|待确认|不详|未填写|无)|unknown|null|none|n\/?a|tbd)$/i.test(mat);
+}
 function bundleLimit(cfg){
  const max=cfg.max===undefined?6:Number(cfg.max);
  const b=cfg.b===undefined?1:Number(cfg.b);
@@ -352,7 +358,7 @@ function plan(spec,B,mode){try{
   if(stock<=0||!Number.isInteger(qty)||qty<1||qty>1000)throw Error("残材寸法・数量が不正 / 余料尺寸或数量无效");
   for(let i=0;i<qty;i++)rb.push({stock,left:stock-T,cuts:[],source:id,rm:true,k:1,m:1});
  }
- if(st.reuse)for(const r of st.inventory)if(r.spec===spec&&r.mat===cfg.mat)addRem(r.id,r.len,r.qty);
+ if(st.reuse&&!missingMaterial(cfg.mat))for(const r of st.inventory)if(r.spec===spec&&r.mat===cfg.mat)addRem(r.id,r.len,r.qty);
  for(const t of String(cfg.rem||'').split(/[,、\s]+/).filter(Boolean)){
   const match=t.match(/^(\d+(?:\.\d+)?)(?:[x×*＊](\d+))?$/);
   if(!match)throw Error("残材形式が不正 / 余料格式无效");
@@ -443,11 +449,22 @@ const stTxt2=(k)=>String(k).startsWith("端材")?`端材${f(+k.slice(2))}`:f(k);
 const pTitle=p=>`${p.rm?"端材":"定尺"} ${f(p.stock)}`;
 const opsTxt=(p)=>`${p.m}本まとめ × ${p.k}組（${p.cuts.length}切断位置/組）`;
 let last=[];
+function pendingMaterials(){
+ return last.filter(r=>!r.err&&r.pats.length&&missingMaterial(st.specs[r.spec]?.mat)).map(r=>r.spec);
+}
+function canFinalize(){
+ return !last.some(r=>r.err)&&last.some(r=>r.pats.length)&&!pendingMaterials().length;
+}
 function calc(){
  const sp=specList();last=sp.map(s=>plan(s));
  if(st.parts.some(p=>!String(p.s??"").trim()&&(p.q||p.l||p.n||p.a)))
   last.push({spec:"?",err:"規格未入力 / 请填写规格"});
- const invalid=last.some(r=>r.err)||!last.some(r=>r.pats?.length);
+ const pending=pendingMaterials(),warning=$("materialWarning");
+ warning.hidden=!pending.length;
+ warning.textContent=pending.length
+  ?pending.join("、")+"：材質が未入力・不明のため概算のみです。材質を入力すると指示書・コピー・CSV・加工完了が可能になります。 / 材质未填写或不明，仅供估算。请填写材质后再导出指示书、复制、导出 CSV 或确认加工完成。"
+  :"";
+ const invalid=!canFinalize();
  for(const id of ["cp","dlhtml","dlcsv","finish"])$(id).disabled=invalid;
  const w=Math.min(1200,$("out").clientWidth||900);
  $("sum").innerHTML=last.map(r=>r.err?`<div class="card"><div class="k">${esc(r.spec)}</div><div class="warn">${esc(r.err)}</div></div>`:
@@ -476,7 +493,7 @@ function sheet(){const d=new Date(),ds=`${d.getFullYear()}/${d.getMonth()+1}/${d
  const body=last.filter(r=>!r.err).map(r=>`<section><h2>${esc(r.spec)}　${esc(st.specs[r.spec].mat||"")}　合計 ${r.total}本（${Object.entries(r.byStock).map(([s,n])=>`${stTxt2(s)}×${n}本`).join("、")}）　切断 ${r.ops}回　歩留まり ${(r.yield*100).toFixed(1)}%</h2>`+
   r.pats.map((p,i)=>`<div class="p"><div><b>パターン${L(i)}</b>　${pTitle(p)} × ${p.k*p.m}本　${opsTxt(p)}　端材 ${f(p.left)}</div>${barSVG(p,r.K,r.T,1000,u++)}<div class="c">切る順：${grp(p.cuts).map((g,j)=>`${j+1}. ${esc(gTxt(g,r))}`).join("　")}</div></div>`).join("")+`</section>`).join("");
  return `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>切断指示書 ${esc(st.job)}</title><style>@page{size:A4 landscape;margin:10mm}body{font:12px/1.5 "Noto Sans JP","Yu Gothic","Meiryo",sans-serif;color:#000;margin:0}h1{font-size:18px;margin:0 0 4px}h2{font-size:14px;margin:14px 0 6px;border-bottom:1px solid #000}.p{break-inside:avoid;margin-bottom:8px}.c{font-size:11px}svg{width:100%;height:auto}</style></head><body><h1>切断指示書　${esc(st.job)}</h1><div>作成日 ${ds}　台数 ${esc(st.units)}　切断代 ${esc(st.kerf)}mm　端切り ${esc(st.trim)}mm（ブラウザで開いて印刷してください）</div>${body}</body></html>`}
-$("cp").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(text());msg("コピーしました")}catch(e){msg("コピーできませんでした")}});
+$("cp").addEventListener("click",async()=>{if(!canFinalize())return;try{await navigator.clipboard.writeText(text());msg("コピーしました")}catch(e){msg("コピーできませんでした")}});
 
 // ---------- 図面読み込み ----------
 let files=[],found=[],ctl=null;
@@ -553,7 +570,7 @@ function addFound(replace){
   const spec=r.spec.trim(),mat=(r.material??'').trim();
   if(!spec||!Number.isFinite(+r.length)||+r.length<=0||!Number.isFinite(+r.add)||+r.add<0)
    return alert('規格・長さ・斜め加算を確認してください / 请核对规格、长度和斜切余量');
-  if(!mat||/^(?:[-?？—]+|不明|未確認|要確認|未記載|未知|待确认|unknown|null|n\/a)$/i.test(mat)||
+  if(missingMaterial(mat)||
      !Number.isSafeInteger(+r.qty)||+r.qty<=0||!r.verified)
    return alert(spec+'：材質と数量を入力し、原図と照合して確認欄にチェックしてください / 请输入材质和数量，核对原图后勾选确认');
   const old=st.specs[spec];
@@ -608,7 +625,7 @@ function uid(){return globalThis.crypto?.randomUUID?.()||Date.now().toString(36)
 function renderInventory(){ $('inventory').innerHTML=st.inventory.map(r=>`<div>${esc(r.spec)} / ${esc(r.mat)} / ${r.len}mm × ${r.qty}本 <button data-remove="${esc(r.id)}">削除</button></div>`).join('')||'残材なし';$('history').innerHTML=st.history.map((h,i)=>`<div>${esc(h.date)} ${esc(h.job)} <button data-load="${i}">呼出</button> <button data-sheet="${i}">指示書</button></div>`).join('')||'履歴なし';}
 $('priority').value=st.priority;$('reuse').checked=st.reuse;
 $('priority').onchange=()=>{st.priority=$('priority').value;specList().forEach(optimize);save();drawSpecs();calc()};$('reuse').onchange=()=>{st.reuse=$('reuse').checked;save();calc()};
-$('invAdd').onclick=()=>{const spec=$('invSpec').value.trim(),mat=$('invMat').value.trim(),len=+$('invLen').value,qty=+$('invQty').value;if(!spec||!mat||!Number.isFinite(len)||len<=0||!Number.isInteger(qty)||qty<1||qty>1000)return alert('規格・材質・長さ・本数を確認');
+$('invAdd').onclick=()=>{const spec=$('invSpec').value.trim(),mat=$('invMat').value.trim(),len=+$('invLen').value,qty=+$('invQty').value;if(missingMaterial(mat))return alert('残材の材質を入力してください / 请填写余料材质');if(!spec||!Number.isFinite(len)||len<=0||!Number.isInteger(qty)||qty<1||qty>1000)return alert('規格・材質・長さ・本数を確認');
  const inventory=[...st.inventory,{id:uid(),spec,mat,len,qty}];
  if(!save({...st,inventory}))return;
  renderInventory();calc()};
@@ -616,7 +633,7 @@ $('inventory').onclick=e=>{if(e.target.dataset.remove&&confirm('在庫を削除�
  const inventory=st.inventory.filter(r=>r.id!==e.target.dataset.remove);
  if(!save({...st,inventory}))return;
  renderInventory();calc()}};
-$('finish').onclick=()=>{if(!last.length||last.some(r=>r.err)||!last.some(r=>r.pats.length))return alert('有効な切断計画がありません');if(!confirm('実際の切断が完了し、表示された残材寸法と一致していますか？ 在庫を更新します。'))return;const snapshot=JSON.parse(JSON.stringify({parts:st.parts,specs:st.specs,job:st.job,units:st.units,kerf:st.kerf,trim:st.trim,dstock:st.dstock,minrem:st.minrem}));
+$('finish').onclick=()=>{if(!canFinalize())return;if(!confirm('実際の切断が完了し、表示された残材寸法と一致していますか？ 在庫を更新します。'))return;const snapshot=JSON.parse(JSON.stringify({parts:st.parts,specs:st.specs,job:st.job,units:st.units,kerf:st.kerf,trim:st.trim,dstock:st.dstock,minrem:st.minrem}));
  const inventory=st.inventory.map(row=>({...row}));
  for(const r of last)for(const p of r.pats){
   if(p.source&&p.source!=='manual'){
@@ -649,6 +666,8 @@ $('history').onclick=e=>{
     bundleLimit(cfg);
    }
   }catch(err){return alert(spec+"："+err.message)}
+  if(d.sheet!==undefined&&missingMaterial(saved.mat))
+   return alert(spec+"：履歴の材質が不明です。呼び出して材質を入力してください / 历史记录的材质不明，请载入后填写材质");
   specs[spec]=cfg;
  }
  if(d.sheet!==undefined)return download('切断履歴.html',entry.report,'text/html');
@@ -676,8 +695,8 @@ let lw=0;const ro=new ResizeObserver(()=>{const w=$("out").clientWidth;if(Math.a
 $("ocrDiag").textContent="起動OK：OCRボタンを押してください";
 function download(name,data,type){const url=URL.createObjectURL(new Blob([data],{type}));const a=document.createElement("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)}
 $("dlhtml").hidden=false;$("dlcsv").hidden=false;
-$("dlhtml").onclick=()=>download(`切断指示書_${st.job}.html`,sheet(),"text/html;charset=utf-8");
-$("dlcsv").onclick=()=>download(`切断計画_${st.job}.csv`,csv(),"text/csv;charset=utf-8");
+$("dlhtml").onclick=()=>canFinalize()&&download(`切断指示書_${st.job}.html`,sheet(),"text/html;charset=utf-8");
+$("dlcsv").onclick=()=>canFinalize()&&download(`切断計画_${st.job}.csv`,csv(),"text/csv;charset=utf-8");
 
 
 }

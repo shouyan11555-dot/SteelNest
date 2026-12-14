@@ -21,9 +21,14 @@ def run(page, url):
     errors, dialogs = [], []
     page.on('pageerror', lambda e: errors.append(str(e)))
 
+    cancel = False
+
     def accept(dialog):
         dialogs.append(dialog.type)
-        dialog.accept()
+        if cancel and dialog.type == 'confirm':
+            dialog.dismiss()
+        else:
+            dialog.accept()
 
     page.on('dialog', accept)
     page.set_default_timeout(5000)
@@ -36,7 +41,9 @@ def run(page, url):
           }
           return get.call(this,k);
         };
+        window.writeAttempts = 0;
         Storage.prototype.setItem = function(k,v){
+          if(this === localStorage) window.writeAttempts++;
           if(window.failWrite)throw new DOMException('test','QuotaExceededError');
           return set.call(this,k,v);
         };
@@ -133,18 +140,57 @@ def run(page, url):
     fail(False)
     page.click('[data-load]')
     page.uncheck('#reuse')
+    original = raw()
     before = state()
+
+    def unchanged():
+        assert raw() == original
+        assert page.input_value('#job') == before['job']
+        assert page.input_value('#pn0') == before['parts'][0]['n']
+        assert float(page.input_value('#pl0')) == before['parts'][0]['l']
+
+    dialogs.clear()
+    writes = page.evaluate('window.writeAttempts')
+    page.click('#reset')
+    assert dialogs == ['alert'] and page.evaluate('window.writeAttempts') == writes
+    unchanged()
+    page.reload()
+    unchanged()
+    print('PASS empty sample warns without saving')
+
+    # Inject only into the test response. The application ships without sample dimensions.
+    def fixture(route):
+        html = (Path(__file__).resolve().parents[1] / 'index.html').read_text()
+        html = html.replace('const SAMPLE=[];', 'const SAMPLE=[["S","TEST",123.5,2,0]];')
+        route.fulfill(content_type='text/html; charset=utf-8', body=html)
+
+    page.route(url, fixture, times=2)
+    page.reload()
+    dialogs.clear()
+    cancel = True
+    page.click('#reset')
+    cancel = False
+    assert dialogs == ['confirm'] and page.evaluate('window.writeAttempts') == 0
+    unchanged()
+    page.reload()
+    unchanged()
+    print('PASS sample cancellation and reload')
+
     fail(True)
     page.click('#reset')
     warning()
-    assert state() == before and page.is_visible('#pl0')
+    unchanged()
     fail(False)
+    dialogs.clear()
     page.click('#reset')
+    assert dialogs == ['confirm']
+    expected = dict(before, job='450Dシートレッグ台車',
+                    parts=[dict(s='S', n='TEST', l=123.5, q=2, a=0)])
+    assert state() == expected
     page.reload()
-    after = state()
-    for key in before.keys() - {'job', 'parts'}:
-        assert after[key] == before[key], key
-    assert after['parts'] == [] and after['job'] != before['job'] and page.is_hidden('#storageAlert')
+    assert state() == expected and page.is_hidden('#storageAlert')
+    assert page.input_value('#job') == expected['job']
+    assert page.input_value('#pn0') == 'TEST' and page.input_value('#pl0') == '123.5'
     assert not page.is_checked('#aiToggle') and not page.is_checked('#reuse')
     assert page.input_value('#priority') == 'work'
     assert page.locator('[data-load]').count() == page.locator('[data-remove]').count() == 1

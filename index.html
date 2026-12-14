@@ -284,6 +284,11 @@ $("parts").addEventListener("click",e=>{const d=e.target.dataset.del;if(d===unde
 $("add").addEventListener("click",()=>{const l=st.parts[st.parts.length-1];st.parts.push({s:l?l.s:"",n:"",l:0,q:1,a:0});save();drawParts();calc();$("pn"+(st.parts.length-1)).focus()});
 $("clear").addEventListener("click",()=>{if(!$("clear").dataset.sure){$("clear").dataset.sure=1;$("clear").textContent="もう一度押すと消えます";setTimeout(()=>{delete $("clear").dataset.sure;$("clear").textContent="全部消す"},3000);return}st.parts=[];save();drawParts();drawSpecs();calc();delete $("clear").dataset.sure;$("clear").textContent="全部消す"});
 $("reset").addEventListener("click",()=>{
+ if(!SAMPLE.length){
+  alert("見本が未登録のため、変更しません。 / 尚未设置示例，未做任何更改。");
+  return;
+ }
+ if(!confirm("現在の案件名と部品一覧を見本に置き換えますか？ / 是否用示例替换当前项目名称和零件清单？"))return;
  const next={...st};
  next.parts=SAMPLE.map(r=>({s:r[0],n:r[1],l:r[2],q:r[3],a:r[4]}));
  next.job="450Dシートレッグ台車";

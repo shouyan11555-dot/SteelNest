@@ -747,6 +747,8 @@ $("remCommit").onclick=()=>{
  }
  const inventory=st.inventory.map(row=>({...row}));
  const remnants=[];
+ const remainingSpecs={...st.specs};
+ const usedManual=new Map();
  for(const [i,g] of draft.groups.entries()){
   const measured=[],counts=new Map();
   for(const input of $("remRows").children[i].querySelectorAll("input")){
@@ -760,7 +762,11 @@ $("remCommit").onclick=()=>{
    if(mm>0&&mm>=draft.minimum)counts.set(mm,(counts.get(mm)??0)+1);
   }
   if(measured.length!==g.count)return;
-  if(g.source&&g.source!=="manual"){
+  if(g.source==="manual"){
+   if(!usedManual.has(g.spec))usedManual.set(g.spec,new Map());
+   const used=usedManual.get(g.spec);
+   used.set(g.stock,(used.get(g.stock)||0)+g.count);
+  }else if(g.source){
    const row=inventory.find(x=>x.id===g.source);
    if(!row||row.qty<g.count){error.textContent="在庫不足 / 库存不足";return}
    row.qty-=g.count;
@@ -769,10 +775,28 @@ $("remCommit").onclick=()=>{
    inventory.push({id:uid(),spec:g.spec,mat:g.mat,len,qty});
   remnants.push({...g,measured});
  }
+ // Deduct only used manual bars. Keep the original snapshot for audit.
+ for(const [spec,used] of usedManual){
+  const cfg=st.specs[spec],remaining=[];
+  for(const token of String(cfg.rem||'').split(/[,、\s]+/).filter(Boolean)){
+   const [length,count="1"]=token.split(/[x×*＊]/);
+   const needed=used.get(+length)||0;
+   if(!needed){remaining.push(token);continue}
+   const take=Math.min(needed,+count);
+   used.set(+length,needed-take);
+   const left=+count-take;
+   if(left)remaining.push(left===1?length:length+"×"+left);
+  }
+  if([...used.values()].some(Boolean)){
+   error.textContent="手入力残材が不足しています / 手动余料不足";
+   return;
+  }
+  remainingSpecs[spec]={...cfg,rem:remaining.join(", ")};
+ }
  const {parts,specs,job,units,kerf,trim,dstock}=JSON.parse(draft.original);
  const snapshot={parts,specs,job,units,kerf,trim,dstock,minrem:draft.minimum};
  const entry={date:new Date().toLocaleString(),job,snapshot,report:sheet(),remnants};
- if(!save({...st,parts:[],inventory:inventory.filter(r=>r.qty>0),history:[entry,...st.history]})){
+ if(!save({...st,specs:remainingSpecs,parts:[],inventory:inventory.filter(r=>r.qty>0),history:[entry,...st.history]})){
   error.textContent=$("storageMessage").textContent;
   return;
  }
@@ -800,6 +824,10 @@ $('history').onclick=e=>{
   }catch(err){return alert(spec+"："+err.message)}
   if(d.sheet!==undefined&&missingMaterial(saved.mat))
    return alert(spec+"：履歴の材質が不明です。呼び出して材質を入力してください / 历史记录的材质不明，请载入后填写材质");
+  // Historical manual lengths are not available stock.
+  if(current?.rem&&current.mat!==saved.mat)
+   return alert(spec+"：現在の手入力残材と履歴の材質が異なります / 手动余料与历史材质不同");
+  cfg.rem=current?.rem??"";
   specs[spec]=cfg;
  }
  if(d.sheet!==undefined)return download('切断履歴.html',entry.report,'text/html');

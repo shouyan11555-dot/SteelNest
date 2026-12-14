@@ -88,8 +88,8 @@ header input{background:#1f2124;border-color:#3a3d42;color:#ecedef}
   <div class="tools" style="margin-top:8px"><button id="impgo" type="button" class="main" onclick="document.getElementById('ocrDiag').textContent='ボタン反応あり'">無料OCR認識</button><div id="ocrDiag" role="status">JavaScript未起動：Safariで開いてください</div><button id="impstop" hidden>中止</button></div>
   <div style="margin-top:8px"><label for="ocrText">OCR結果（修正・貼り付け可能）</label><textarea id="ocrText" rows="5" style="width:100%" placeholder="例：□40×40×1.6 1200 4"></textarea><div class="mut">iPhoneの写真アプリで文字を長押ししてコピーし、上欄に貼り付けても利用できます。</div><button id="parseOCR">部品候補を抽出</button><button id="manualOCR">候補を手入力で追加</button><div class="mut">規格 長さ 数量の順で1行ずつ。候補は必ず原図と照合してください。</div></div>
   <div id="impres" hidden style="margin-top:12px">
-   <div class="scroll"><table id="imp"><thead><tr><th>使う</th><th>部品</th><th>名称</th><th>規格</th><th>材質 / 材质</th><th>長さ</th><th>個数/台</th><th>材質・数量確認 / 材质与数量已核对</th><th>斜め加算</th><th>備考</th></tr></thead><tbody></tbody></table></div>
-   <div class="tools" style="margin-top:10px"><button id="impadd" class="main">部品リストを置き換える</button><button id="impapp">部品リストに追加する</button><span class="mut">選択した行の材質と数量を原図と照合して確認欄にチェックしてください。 / 请对照原图核对所选行的材质与数量并勾选确认。</span></div>
+   <div class="scroll"><table id="imp"><thead><tr><th>使う</th><th>部品</th><th>名称</th><th>規格</th><th>材質 / 材质</th><th>長さ</th><th>個数/台</th><th>原図照合 / 已核对原图</th><th>斜め加算</th><th>備考</th></tr></thead><tbody></tbody></table></div>
+   <div class="tools" style="margin-top:10px"><button id="impadd" class="main">部品リストを置き換える</button><button id="impapp">部品リストに追加する</button><span class="mut">規格・材質・長さ・数量・斜め加算を原図と照合し、確認欄にチェックしてください。 / 请对照原图核对规格、材质、长度、数量与斜切余量后勾选确认。</span></div>
   </div>
  </div>
 </section>
@@ -603,15 +603,28 @@ $("imp").addEventListener('input',e=>{
 function addFound(replace){
  const selected=found.filter(r=>r.use);
  if(!selected.length)return alert('原図と照合し、使う部品にチェックしてください / 请对照原图选择零件');
+ const units=Number(st.units);
+ if(!Number.isSafeInteger(units)||units<1)return alert("台数を確認してください / 请核对台数");
+ const counts=new Map();
+ if(!replace)for(const p of st.parts)
+  counts.set(p.s,(counts.get(p.s)||0)+p.q*units);
  const materials=new Map();
  const specs={...st.specs};
  for(const r of selected){
   const spec=r.spec.trim(),mat=(r.material??'').trim();
   if(!spec||!Number.isFinite(+r.length)||+r.length<=0||!Number.isFinite(+r.add)||+r.add<0)
    return alert('規格・長さ・斜め加算を確認してください / 请核对规格、长度和斜切余量');
+  if(!String(r.add??"").trim())
+   return alert(spec+"：斜め加算がない場合は0を入力 / 无斜切余量时请输入0");
+  try{ticks(r.length);ticks(r.add)}
+  catch(err){return alert(spec+"："+err.message)}
   if(missingMaterial(mat)||
      !Number.isSafeInteger(+r.qty)||+r.qty<=0||!r.verified)
    return alert(spec+'：材質と数量を入力し、原図と照合して確認欄にチェックしてください / 请输入材质和数量，核对原图后勾选确认');
+  const count=(counts.get(spec)||0)+Number(r.qty)*units;
+  if(!Number.isSafeInteger(count)||count>20000)
+   return alert(spec+"：台数を含め規格ごとに2万個まで / 每种规格总数含台数不得超过两万件");
+  counts.set(spec,count);
   const old=st.specs[spec];
   const existing=String(old?.mat??'').trim();
   if((materials.has(spec)&&materials.get(spec)!==mat)||(existing&&existing!==mat)||

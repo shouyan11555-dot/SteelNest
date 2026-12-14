@@ -39,6 +39,7 @@ def check(browser, url, width):
     assert '2000.125' in page.inner_text('#out')
     page.on('dialog', lambda dialog: dialog.accept())
     page.click('#finish')
+    page.click('#remCommit')
     assert '1993.75' in page.inner_text('#inventory')
     assert not errors, errors
     context.close()

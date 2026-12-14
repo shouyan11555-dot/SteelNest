@@ -57,7 +57,7 @@ header input{background:#1f2124;border-color:#3a3d42;color:#ecedef}
    <div><label for="kerf">切断代 (mm・1個ごと)</label><input id="kerf" type="number" step="0.001" value="3"></div>
    <div><label for="trim">端切り (mm・1本の頭)</label><input id="trim" type="number" step="0.001" value="0"></div>
    <div><label for="dstock">標準の定尺 (mm)</label><input id="dstock" type="text" inputmode="decimal" value="6000"></div>
-   <div><label for="minrem">保管する端材の最小長さ</label><input id="minrem" type="number" value="300"></div>
+   <div><label for="minrem">保管する端材の最小長さ</label><input id="minrem" type="number" step="0.001" min="0" value="300"></div>
    <div><label for="job">件名</label><input id="job" type="text" value="450Dシートレッグ台車"></div>
   </div>
  </div>
@@ -71,7 +71,7 @@ header input{background:#1f2124;border-color:#3a3d42;color:#ecedef}
 .pg{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:8px}
 .pg i{display:block;height:100%;width:0;background:var(--acc)}
 </style>
-<section class="band" style="padding-bottom:0"><div class="wrap card"><h2>切断設定・残材在庫</h2><label>最適化方式<select id="priority"><option value="material">材料節約優先</option><option value="work">作業効率優先</option><option value="balance">バランス型</option></select></label><label><input id="reuse" type="checkbox" style="width:22px;min-height:22px"> 在庫残材を優先使用</label><p class="mut">長い順に切断。残材は単本で使用。計算だけでは在庫は変わりません。</p><div class="set"><input id="invSpec" placeholder="規格（例 □40×40×1.6）"><input id="invMat" placeholder="材質（例 STKMRR）"><input id="invLen" step="0.001" type="number" placeholder="長さ mm"><input id="invQty" type="number" value="1" min="1"></div><div class="tools"><button id="invAdd">残材登録</button><button id="finish" class="main">作業完了・残材登録</button><button id="backup">在庫・履歴バックアップ</button><label>復元<input id="restore" type="file" accept=".json"></label></div><div id="inventory"></div><h3>切断履歴</h3><div id="history"></div></div></section><section class="band" style="padding-bottom:0">
+<section class="band" style="padding-bottom:0"><div class="wrap card"><h2>切断設定・残材在庫</h2><label>最適化方式<select id="priority"><option value="material">材料節約優先</option><option value="work">作業効率優先</option><option value="balance">バランス型</option></select></label><label><input id="reuse" type="checkbox" style="width:22px;min-height:22px"> 在庫残材を優先使用</label><p class="mut">長い順に切断。残材は単本で使用。計算だけでは在庫は変わりません。</p><div class="set"><input id="invSpec" placeholder="規格（例 □40×40×1.6）"><input id="invMat" placeholder="材質（例 STKMRR）"><input id="invLen" step="0.001" type="number" placeholder="長さ mm"><input id="invQty" type="number" value="1" min="1"></div><div class="tools"><button id="invAdd">残材登録</button><button id="finish" class="main">作業完了・残材確認 / 完工核对</button><button id="backup">在庫・履歴バックアップ</button><label>復元<input id="restore" type="file" accept=".json"></label></div><div id="inventory"></div><h3>切断履歴</h3><div id="history"></div></div></section><section class="band" style="padding-bottom:0">
  <div class="wrap card">
   <h2>図面撮影・OCR認識（Ver.0.6.2）</h2><div class="card" style="margin-bottom:12px"><label><input id="aiToggle" type="checkbox" checked onchange="document.getElementById('aiPanel').hidden=!this.checked" style="width:24px;min-height:24px;vertical-align:middle"> ChatGPT図面認識（無料・Plus対応）</label><div id="aiStatus" class="mut"></div><div id="aiPanel"><p>① 解析指示をコピー → ② オレンジのAI図面認識ボタンを押す → ③ ChatGPT側で写真を追加して指示を貼り付け送信 → ④ 回答をコピーしてここに戻る</p><button id="aiCopy">解析指示をコピー</button> <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#e66b00;color:white;padding:12px;border-radius:8px;text-decoration:none;font-weight:bold">AI図面認識を開始（ChatGPT）</a><p><label for="aiResult">AI認識結果をここに貼り付け</label></p><textarea id="aiResult" rows="5" style="width:100%"></textarea><button id="aiImport" class="main">AI認識結果を取り込む</button> <button id="aiLimit">利用上限に達した場合</button><div id="aiLimitPanel" hidden><p>無料枠の回復を待つか、無料OCR・手入力で続けられます。SteelNestから自動課金はしません。</p><a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPTのプランを確認</a> <button id="aiContinue">無料OCRに戻る</button></div><p class="mut">図面は自分でChatGPTに添付します。機密図面は許可を確認してください。残り利用枠は自動取得できません。</p></div><div class="mut">無料OCRは初回にインターネット接続が必要です。画像は端末内で処理します。</div></div>
   <div id="drop" class="drop">
@@ -154,6 +154,36 @@ td.n{width:96px}
  </div>
 </section>
 
+<style>
+#remReview{background:#17181b;color:#f4f4f4;border:1px solid #494b50;border-radius:14px;width:min(94vw,760px);max-height:90vh;max-height:90dvh;padding:0;overflow-wrap:anywhere}
+#remReview::backdrop{background:#000a}
+#remReview[open]{display:flex;flex-direction:column}
+#remReview h2{color:#ff853f;font-size:19px}
+#remBody{overflow:auto;padding:16px}
+#remReview section{padding:12px 0;border-top:1px solid #45464a}
+#remReview label{display:grid;grid-template-columns:3em minmax(90px,1fr) minmax(100px,1fr);align-items:center;gap:8px;margin-top:6px}
+#remReview input{background:#26282c;color:white;border-color:#63656a}
+#remReview [aria-invalid=true]{border-color:#ff8756}
+#remReview small,#remError{color:#ffb48a}
+#remFooter{border-top:1px solid #45464a;padding:12px;overflow:auto}
+#remFooter .tools{justify-content:flex-end}
+</style>
+<dialog id="remReview" aria-labelledby="remHeading">
+ <div id="remBody">
+  <h2 id="remHeading">加工完了前の残材確認 / 完工前核对余料</h2>
+  <div id="remLimit"></div>
+  <p>計画どおりならそのまま確定。実測値は各行に入力（mm、小数3桁まで）。0は廃棄。<br>与计划一致可直接确认。逐根输入实测值（毫米，最多三位小数），0 表示报废。</p>
+  <div id="remRows"></div>
+ </div>
+ <div id="remFooter">
+  <div id="remError" role="alert"></div>
+  <div class="tools">
+   <button id="remCancel" autofocus>取り消す / 取消</button>
+   <button class="main" id="remCommit">加工完了・確定 / 确认完工</button>
+  </div>
+ </div>
+</dialog>
+
 <div id="lock" hidden style="position:fixed;inset:0;background:#121315;color:#ecedef;display:grid;place-items:center;padding:24px;z-index:9;text-align:center"><div><h1 style="font-size:32px">公開期間が終わりました</h1><p>このテスト版は共有から10日間の公開でした。続けて使う場合は作成者に連絡してください。</p></div></div>
 
 
@@ -197,13 +227,22 @@ function validInventory(rows){
  }
  return true;
 }
+function validRemnants(h){
+ if(!("remnants" in h))return true; // Legacy report without measurements
+ const mm=n=>Number.isFinite(n)&&n>=0&&Math.round(n*1000)/1000===n;
+ return mm(h.snapshot.minrem)&&Array.isArray(h.remnants)&&h.remnants.every(g=>
+  record(g)&&typeof g.spec==="string"&&typeof g.mat==="string"&&typeof g.pattern==="string"&&
+  mm(g.stock)&&mm(g.planned)&&g.planned<=g.stock&&Number.isInteger(g.count)&&g.count>0&&
+  Array.isArray(g.measured)&&g.measured.length===g.count&&
+  g.measured.every(v=>v===null||(mm(v)&&v<=g.planned)));
+}
 function readState(raw){
  const v=JSON.parse(raw);
  if(!validPlan(v)||["aiEnabled","reuse"].some(k=>k in v&&typeof v[k]!=="boolean")||
     ("priority" in v&&typeof v.priority!=="string")||
     ("inventory" in v&&!validInventory(v.inventory))||
     ("history" in v&&(!Array.isArray(v.history)||!v.history.every(h=>
-     record(h)&&validPlan(h.snapshot)&&typeof h.report==="string"))))
+     record(h)&&validPlan(h.snapshot)&&typeof h.report==="string"&&validRemnants(h)))))
   throw Error("Invalid saved data");
  return v;
 }
@@ -475,7 +514,7 @@ function calc(){
   const nt=nestTable(r.spec).slice(0,8);
   return `<div class="card"><h3>${esc(r.spec)}　${esc(st.specs[r.spec].mat||"")}　合計 ${r.total}本・切断 ${r.ops}回</h3>
   ${extra.length?`<div class="mut">まとめ切りで余分にできる部品：${extra.join("、")}</div>`:""}
-  ${r.pats.map((p,i)=>`<div class="pat"><div class="ph"><span class="tag">パターン${L(i)}</span><b>${pTitle(p)} × ${p.k*p.m}本</b><span class="mut">${opsTxt(p)}　端材 ${f(p.left)}${p.left>=+st.minrem?"（保管）":p.left>0?"（スクラップ）":""}</span></div>
+  ${r.pats.map((p,i)=>`<div class="pat"><div class="ph"><span class="tag">パターン${L(i)}</span><b>${pTitle(p)} × ${p.k*p.m}本</b><span class="mut">${opsTxt(p)}　端材 ${f(p.left)}${p.left>0&&p.left>=+st.minrem?"（保管）":p.left>0?"（スクラップ）":""}</span></div>
   ${barSVG(p,r.K,r.T,w-34,uid++)}
   <div class="cuts">切る順：${grp(p.cuts).map((g,j)=>`${j+1}. ${esc(gTxt(g,r))}`).join("　")}</div></div>`).join("")}
   <details class="nest"><summary>まとめ切りの比較（ネスティング）</summary><div class="scroll"><table><thead><tr><th>まとめ本数</th><th>余りの切り方</th><th>定尺本数</th><th>切断回数</th><th>余分な部品</th><th>歩留まり</th><th></th></tr></thead><tbody>
@@ -622,7 +661,19 @@ $("aiToggle").addEventListener("change",()=>{st.aiEnabled=$("aiToggle").checked;
 
 // ---------- 起動 ----------
 function uid(){return globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2)}
-function renderInventory(){ $('inventory').innerHTML=st.inventory.map(r=>`<div>${esc(r.spec)} / ${esc(r.mat)} / ${r.len}mm × ${r.qty}本 <button data-remove="${esc(r.id)}">削除</button></div>`).join('')||'残材なし';$('history').innerHTML=st.history.map((h,i)=>`<div>${esc(h.date)} ${esc(h.job)} <button data-load="${i}">呼出</button> <button data-sheet="${i}">指示書</button></div>`).join('')||'履歴なし';}
+function remHistory(h){
+ if(!Array.isArray(h.remnants))return "";
+ return `<details><summary>残材記録 / 余料记录</summary>${h.remnants.map(g=>{
+  if(!Array.isArray(g?.measured))return "";
+  return `<div>${esc(g.spec)} / ${esc(g.mat)} · ${esc(g.pattern)} · 計画 / 计划 ${esc(g.planned)} mm × ${g.measured.length}本
+   <br>実測 / 实测 ${g.measured.map((v,i)=>{
+    const len=v??g.planned;
+    const keep=len>0&&len>=h.snapshot.minrem;
+    return `#${i+1} ${v===null?'計画どおり / 同计划':esc(v)+' mm'}（${keep?'保管 / 入库':'廃棄 / 报废'}）`;
+   }).join(" · ")}</div>`;
+ }).join("")}</details>`;
+}
+function renderInventory(){ $('inventory').innerHTML=st.inventory.map(r=>`<div>${esc(r.spec)} / ${esc(r.mat)} / ${r.len}mm × ${r.qty}本 <button data-remove="${esc(r.id)}">削除</button></div>`).join('')||'残材なし';$('history').innerHTML=st.history.map((h,i)=>`<div>${esc(h.date)} ${esc(h.job)} <button data-load="${i}">呼出</button> <button data-sheet="${i}">指示書</button>${remHistory(h)}</div>`).join('')||'履歴なし';}
 $('priority').value=st.priority;$('reuse').checked=st.reuse;
 $('priority').onchange=()=>{st.priority=$('priority').value;specList().forEach(optimize);save();drawSpecs();calc()};$('reuse').onchange=()=>{st.reuse=$('reuse').checked;save();calc()};
 $('invAdd').onclick=()=>{const spec=$('invSpec').value.trim(),mat=$('invMat').value.trim(),len=+$('invLen').value,qty=+$('invQty').value;if(missingMaterial(mat))return alert('残材の材質を入力してください / 请填写余料材质');if(!spec||!Number.isFinite(len)||len<=0||!Number.isInteger(qty)||qty<1||qty>1000)return alert('規格・材質・長さ・本数を確認');
@@ -633,20 +684,101 @@ $('inventory').onclick=e=>{if(e.target.dataset.remove&&confirm('在庫を削除�
  const inventory=st.inventory.filter(r=>r.id!==e.target.dataset.remove);
  if(!save({...st,inventory}))return;
  renderInventory();calc()}};
-$('finish').onclick=()=>{if(!canFinalize())return;if(!confirm('実際の切断が完了し、表示された残材寸法と一致していますか？ 在庫を更新します。'))return;const snapshot=JSON.parse(JSON.stringify({parts:st.parts,specs:st.specs,job:st.job,units:st.units,kerf:st.kerf,trim:st.trim,dstock:st.dstock,minrem:st.minrem}));
- const inventory=st.inventory.map(row=>({...row}));
- for(const r of last)for(const p of r.pats){
-  if(p.source&&p.source!=='manual'){
-   const row=inventory.find(x=>x.id===p.source);
-   if(!row||row.qty<p.k*p.m)return alert("在庫不足 / 库存不足");
-   row.qty-=p.k*p.m;
-  }
-  if(p.left>0&&p.left>=+st.minrem)
-   inventory.push({id:uid(),spec:r.spec,mat:st.specs[r.spec].mat,len:Math.round(p.left*1000)/1000,qty:p.k*p.m});
+// Only this transient draft is editable until completion succeeds.
+const review=$("remReview");
+let draft=null;
+function reading(input,group){
+ const raw=input.value.trim();
+ if(!/^(?:\d+(?:\.\d{1,3})?|\.\d{1,3})$/.test(raw))return null;
+ const mm=Number(raw);
+ // plan() already deducts trim and one full kerf per part, including the last.
+ return mm<=group.planned?mm:null;
+}
+function showReading(input){
+ const group=draft.groups[+input.dataset.group];
+ const mm=reading(input,group);
+ input.setAttribute("aria-invalid",String(mm===null));
+ input.nextElementSibling.textContent=mm===null?"要修正 / 请修改":
+  mm>0&&mm>=draft.minimum?"保管 / 入库":"廃棄 / 报废";
+}
+$("remRows").oninput=e=>{
+ if(!draft||!e.target.matches("input"))return;
+ e.target.dataset.edited="1";
+ showReading(e.target);
+ $("remError").textContent="";
+};
+function discardReview(){
+ draft=null;
+ review.close();
+ $("remRows").replaceChildren();
+}
+$("remCancel").onclick=discardReview;
+review.oncancel=e=>{e.preventDefault();discardReview()};
+$("finish").onclick=()=>{
+ if(!canFinalize()||draft)return;
+ const minimum=+st.minrem;
+ if(!$("minrem").value||minimum<0||Math.round(minimum*1000)/1000!==minimum||!$("minrem").validity.valid)
+  return alert("保管下限は0以上で小数3桁まで / 入库下限须非负，最多三位小数");
+ const groups=last.flatMap(r=>r.pats.map((p,i)=>({
+  spec:r.spec,mat:st.specs[r.spec].mat,pattern:L(i),stock:p.stock,
+  source:p.source,planned:p.left,count:p.k*p.m
+ })));
+ draft={groups,minimum,original:JSON.stringify(st)};
+ $("remLimit").textContent=`保管下限 / 入库下限 ${minimum} mm`;
+ $("remError").textContent="";
+ $("remRows").innerHTML=groups.map((g,i)=>`<section>
+  <h3>${esc(g.spec)} / ${esc(g.mat)} · ${g.pattern} · ${g.count}本 / 根</h3>
+  ${g.source?'残材 / 余料':'定尺 / 原材'} ${g.stock} mm · 計画残長 / 计划余长 ${g.planned} mm × ${g.count}
+  <div>実測 / 实测 (mm)</div>
+  ${Array.from({length:g.count},(_,j)=>`<label>#${j+1}
+    <input type="text" inputmode="decimal" data-group="${i}" value="${g.planned}">
+    <small></small></label>`).join("")}
+ </section>`).join("");
+ $("remRows").querySelectorAll("input").forEach(showReading);
+ review.showModal();
+ $("remBody").scrollTop=0;
+};
+$("remCommit").onclick=()=>{
+ if(!draft||!review.open||!canFinalize())return;
+ const error=$("remError");
+ if(draft.original!==JSON.stringify(st)){
+  error.textContent="計画が変更されました。取り消して再確認してください / 计划已变更，请取消后重新核对";
+  return;
  }
- const entry={date:new Date().toLocaleString(),job:st.job,snapshot,report:sheet()};
- if(!save({...st,parts:[],inventory:inventory.filter(r=>r.qty>0),history:[entry,...st.history]}))return;
- drawParts();drawSpecs();renderInventory();calc();};
+ const inventory=st.inventory.map(row=>({...row}));
+ const remnants=[];
+ for(const [i,g] of draft.groups.entries()){
+  const measured=[],counts=new Map();
+  for(const input of $("remRows").children[i].querySelectorAll("input")){
+   const mm=reading(input,g);
+   if(mm===null){
+    error.textContent=`0〜${g.planned} mm、小数3桁まで / 请输入 0 至 ${g.planned} 毫米，最多三位小数`;
+    input.focus();
+    return;
+   }
+   measured.push((input.dataset.edited||mm!==g.planned)?mm:null);
+   if(mm>0&&mm>=draft.minimum)counts.set(mm,(counts.get(mm)??0)+1);
+  }
+  if(measured.length!==g.count)return;
+  if(g.source&&g.source!=="manual"){
+   const row=inventory.find(x=>x.id===g.source);
+   if(!row||row.qty<g.count){error.textContent="在庫不足 / 库存不足";return}
+   row.qty-=g.count;
+  }
+  for(const [len,qty] of counts)
+   inventory.push({id:uid(),spec:g.spec,mat:g.mat,len,qty});
+  remnants.push({...g,measured});
+ }
+ const {parts,specs,job,units,kerf,trim,dstock}=JSON.parse(draft.original);
+ const snapshot={parts,specs,job,units,kerf,trim,dstock,minrem:draft.minimum};
+ const entry={date:new Date().toLocaleString(),job,snapshot,report:sheet(),remnants};
+ if(!save({...st,parts:[],inventory:inventory.filter(r=>r.qty>0),history:[entry,...st.history]})){
+  error.textContent=$("storageMessage").textContent;
+  return;
+ }
+ discardReview();
+ drawParts();drawSpecs();renderInventory();calc();
+};
 $('history').onclick=e=>{
  const d=e.target.dataset;
  const entry=st.history[d.load??d.sheet];

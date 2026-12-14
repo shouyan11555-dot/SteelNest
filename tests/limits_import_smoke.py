@@ -170,6 +170,7 @@ def run(page, url):
     assert all(page.is_enabled(button) for button in actions)
     assert page.is_hidden('#materialWarning')
     page.click('#finish')
+    page.click('#remCommit')
     page.reload()
     saved = state()
     assert saved['history'][1:] == [old] and len(saved['history']) == 2

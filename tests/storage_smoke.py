@@ -117,15 +117,16 @@ def run(page, url):
     print('PASS inventory add/delete retry')
 
     original = raw()
+    page.click('#finish')
     fail(True)
     for _ in range(2):
-        page.click('#finish')
+        page.click('#remCommit')
         warning()
         assert raw() == original and page.is_enabled('#finish')
         assert '2500mm' in page.inner_text('#inventory') and page.is_visible('#pl0')
         assert page.locator('[data-load]').count() == 0
     fail(False)
-    page.click('#finish')
+    page.click('#remCommit')
     page.reload()
     done = state()
     assert len(done['history']) == len(done['inventory']) == 1
@@ -237,6 +238,7 @@ def run(page, url):
         assert labels[i] == 'パターン'+label and rows[i][2] == label
         assert 'パターン'+label+'</b>' in report and '  '+label+'：' in copied
     page.click('#finish')
+    page.click('#remCommit')
     assert 'パターンBA</b>' in state()['history'][0]['report']
     assert not errors, errors
     print('PASS UI, clipboard, HTML, CSV labels A/Z/AA/AB/AZ/BA')

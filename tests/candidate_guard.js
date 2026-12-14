@@ -15,6 +15,10 @@ const run = new Function('found','st','replace',code+`
 const initial={parts:[{s:'S',n:'old',q:2,l:100}],specs:{S:{mat:'M'}},units:2,inventory:[],history:[]};
 const row={spec:'S',material:'M',length:'100.125',qty:3,add:'0.001',use:true,verified:true};
 for(const replace of [true,false]){
+ const legacy={...initial,parts:[],specs:{S:{mat:"",rem:"1500"}}};
+ const blocked=run([{...row}],structuredClone(legacy),replace);
+ assert.equal(blocked.writes,0);
+ assert.deepEqual(blocked.st,legacy);
  for(const patch of [{length:'0.0001'},{add:'1.2345'},{add:''},{material:'N'},{verified:false},{qty:0},{qty:9998}]){
   const result=run([{...row},{...row,...patch}],structuredClone(initial),replace);
   assert.equal(result.asks,0,JSON.stringify(patch));
@@ -28,4 +32,4 @@ for(const replace of [true,false]){
  assert.equal(result.st.parts.at(-1).a,0.001);
  assert.equal(result.st.parts.at(-1).l,100.125);
 }
-console.log('PASS 16 candidate import cases');
+console.log('PASS 18 candidate import cases');

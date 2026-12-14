@@ -215,6 +215,7 @@ function validPlan(v){
   record(p)&&typeof p.s==="string"&&Number.isFinite(p.l)&&Number.isFinite(p.q)&&
   (p.a===undefined||Number.isFinite(p.a))&&(p.n===undefined||typeof p.n==="string"))&&
   record(v.specs)&&Object.values(v.specs).every(c=>record(c)&&
+   (c.remMat===undefined||typeof c.remMat==="string")&&
    ["stock","mat","rem","b","max","mode"].every(k=>c[k]==null||typeof c[k]==="string"||Number.isFinite(c[k])));
 }
 function validInventory(rows){
@@ -306,7 +307,10 @@ function drawSpecs(){
  <td class="n"><input id="sx${i}" data-s="${esc(s)}" data-k="max" type="number" min="1" max="100" step="1" value="${esc(c.max)}"></td>
  <td><button data-opt="${esc(s)}" style="min-height:40px;white-space:nowrap">最適化</button></td></tr>`}).join("");
 }
-$("spec").addEventListener("input",e=>{const t=e.target;if(!t.dataset.s)return;const c=st.specs[t.dataset.s];const k=t.dataset.k;c[k]=k==="b"||k==="max"?(t.value===""?"":+t.value):t.value;save();calc()});
+$("spec").addEventListener("input",e=>{const t=e.target;if(!t.dataset.s)return;const c=st.specs[t.dataset.s];const k=t.dataset.k;
+ if(k==="mat"&&c.rem)c.remMat??=String(c.mat??"");
+ if(k==="rem"&&!t.value.trim())delete c.remMat;
+ c[k]=k==="b"||k==="max"?(t.value===""?"":+t.value):t.value;save();calc()});
 $("spec").addEventListener("click",e=>{if(e.target.dataset.st){st.specs[e.target.dataset.st].stock=e.target.dataset.v;save();drawSpecs();calc();return}const s=e.target.dataset.opt;if(s===undefined)return;const ok=optimize(s);drawSpecs();calc();if(ok)msg(`${s} を最適化しました`)});
 $("applyd").addEventListener("click",()=>{specList().forEach(s=>st.specs[s].stock=st.dstock||"6000");save();drawSpecs();calc();msg(`全規格の定尺を ${st.dstock} にしました`)});
 $("optall").addEventListener("click",()=>{const ok=specList().map(optimize).every(Boolean);drawSpecs();calc();if(ok)msg("全規格を最適化しました")});
@@ -399,6 +403,8 @@ function plan(spec,B,mode){try{
   for(let i=0;i<qty;i++)rb.push({stock,left:stock-T,cuts:[],source:id,rm:true,k:1,m:1});
  }
  if(st.reuse&&!missingMaterial(cfg.mat))for(const r of st.inventory)if(r.spec===spec&&r.mat===cfg.mat)addRem(r.id,r.len,r.qty);
+ if(cfg.rem&&cfg.remMat!==undefined&&cfg.remMat!==String(cfg.mat??""))
+  throw Error("手入力残材の材質が異なります。材質を戻すか残材欄を空にして再入力してください / 手动余料材质不同，请恢复材质或清空余料后重新输入");
  for(const t of String(cfg.rem||'').split(/[,、\s]+/).filter(Boolean)){
   const match=t.match(/^(\d+(?:\.\d+)?)(?:[x×*＊](\d+))?$/);
   if(!match)throw Error("残材形式が不正 / 余料格式无效");
@@ -637,7 +643,7 @@ function addFound(replace){
   const old=st.specs[spec];
   const existing=String(old?.mat??'').trim();
   if((materials.has(spec)&&materials.get(spec)!==mat)||(existing&&existing!==mat)||
-     (!existing&&st.parts.some(p=>p.s===spec))){
+     (!existing&&(old?.rem||st.parts.some(p=>p.s===spec)))){
    return alert(spec+'：同一規格の材質が異なるか既存材質が未確認です。既存材質を確認し、異材は別案件に分けてください / 同规格材质冲突或原材质未确认，请核对原材质，不同材质请分为不同项目');
   }
   materials.set(spec,mat);
@@ -850,6 +856,8 @@ $('history').onclick=e=>{
   if(current?.rem&&current.mat!==saved.mat)
    return alert(spec+"：現在の手入力残材と履歴の材質が異なります / 手动余料与历史材质不同");
   cfg.rem=current?.rem??"";
+  delete cfg.remMat;
+  if(cfg.rem&&current.remMat!==undefined)cfg.remMat=current.remMat;
   specs[spec]=cfg;
  }
  if(d.sheet!==undefined)return download('切断履歴.html',entry.report,'text/html');

@@ -19,6 +19,10 @@
 - パターンラベルは共通関数 L で A…Z、AA、AB…とする。過去の保存済み指示書は書き換えない。
 - python -B tests/storage_smoke.py で架空データによる読込・書込障害、復旧、二重反映防止、空の見本・テスト専用の架空見本でのキャンセル・保存失敗・再試行・再読込、不正バックアップと旧形式復元、画面・コピー・帳票・CSV・履歴のラベルを検証する。
 
+### MCP単材の残材優先
+- calculate_cut_plan の任意入力 remnants は id、spec、material、length_mm、quantity の一覧。IDは一意。合計5000本まで。規格・材質の完全一致だけを対象に、長い部品から入る最短の残材を優先。在庫は変更しない。
+- stock_count は残材込み。残材入力時のみ new_stock_count、remnant_count を追加。使用残材には source_id、stock_mm を表示。未指定時は既存出力維持。python -B tests/test_remnant_parity.py で検証。束切りは未対応。
+
 ### 手入力残材の消費（Web）
 - 加工完了の保存成功時だけ使用した手入力残材を規格・長さ別に差し引く。履歴は元の入力を保持し、呼出時は現在の同材質の未使用分を維持する。手入力と在庫に同一現物を重複入力しないこと。node tests/manual_remnants.js で再試行と履歴呼出を検査。画面での再検査は未実施。
 

@@ -21,7 +21,9 @@
 
 ### MCP単材の残材優先
 - calculate_cut_plan の任意入力 remnants は id、spec、material、length_mm、quantity の一覧。IDは一意。合計5000本まで。規格・材質の完全一致だけを対象に、長い部品から入る最短の残材を優先。在庫は変更しない。
-- stock_count は残材込み。残材入力時のみ new_stock_count、remnant_count を追加。使用残材には source_id、stock_mm を表示。未指定時は既存出力維持。python -B tests/test_remnant_parity.py で検証。束切りは未対応。
+- stock_count は残材込み。残材入力時のみ new_stock_count、remnant_count を追加。使用残材には source_id、stock_mm を表示。未指定時は既存出力維持。python -B tests/test_remnant_parity.py で検証。束切りは任意入力 bundle で指定。
+- bundle.size と equipment_limit は1〜100の整数で上限厳守。mode=mix は端数単材、ceil は余剰許容。入力1行を1図番とし、同一図番は事前に集約。残材を単材で優先。全規格共通の束数・単一定尺で計算する。
+- bundle 指定時のみ bars はパターン列で bar_count 本ずつ。quantity は必要数、made は実製作予定数、surplus は余剰、cut_count は束単位の作業回数。未指定時の単材形式は維持。python -B tests/test_bundle.py でWeb版と比較。
 
 ### 手入力残材の消費（Web）
 - 加工完了の保存成功時だけ使用した手入力残材を規格・長さ別に差し引く。履歴は元の入力を保持し、呼出時は現在の同材質の未使用分を維持する。手入力と在庫に同一現物を重複入力しないこと。node tests/manual_remnants.js で再試行と履歴呼出を検査。画面での再検査は未実施。

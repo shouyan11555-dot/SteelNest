@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SteelNest | カメラテスト</title>
+<meta name="claude:search" content="鋼材の定尺（4m・5.5m・6mなど規格ごとに設定）から部品を切り出す材料取りを計算するツール。図面PDFを読み込むと鋼材と丸棒の部品リストを作り、台数、切断代、まとめ切り本数から必要本数と切り方を寸法付きの棒図で示す。何本重ねて切れば効率がよいかを比べるパイプのネスティング（まとめ切り最適化）もできる。切断計画、カット割り、歩留まり計算とも呼ばれる。">
+
+
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#ffffff,#1d1f22);--ink:light-dark(#121315,#ecedef);--mut:light-dark(#5b6068,#9aa0a8);--line:light-dark(#c9ccd1,#34373c);--acc:#ff4f00;--pc:light-dark(#dfe7f1,#26313d);--pc2:light-dark(#e8eedf,#2c3524);--hi:light-dark(#fff1ea,#3a2418)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,44px);line-height:1.05;margin:0 0 6px;font-weight:700}
+h2{font-size:22px;margin:0 0 10px}h3{font-size:17px;margin:0}
+.mut{color:var(--mut);font-size:14px}
+input,select,button{font:inherit;font-size:16px;color:var(--ink)}
+input,select{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 10px;min-height:44px;width:100%}
+input:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+button{min-height:44px;padding:8px 16px;border-radius:6px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+button.main{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+button:disabled{opacity:.5;cursor:default}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th,td{border-bottom:1px solid var(--line);padding:6px;text-align:left;vertical-align:middle}
+th{font-size:13px;color:var(--mut);font-weight:500;white-space:nowrap}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#121315"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png"></head>
+<body>
+
+<style>
+header{background:#121315;color:#ecedef}
+header .mut{color:#a8adb5}
+.set{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-top:18px}
+.set label{font-size:13px;color:#a8adb5;display:block;margin-bottom:4px}
+header input{background:#1f2124;border-color:#3a3d42;color:#ecedef}
+.set .big input{border:2px solid var(--acc);font-weight:700;font-size:20px}
+</style>
+<header class="band">
+ <div class="wrap">
+  <h1 style="color:#ff7900">SteelNest</h1><div class="mut">Ver.0.3 カメラテスト版</div>
+  <div id="share" class="mut" style="color:#ffb08a;margin-bottom:6px" hidden></div>
+  <div class="mut">図面PDFから鋼材・丸棒を拾い、定尺からの切り方とまとめ切りの本数を計算して、寸法付きの切断指示書を作ります。入力はこのブラウザに自動保存されます。</div>
+  <div class="set">
+   <div class="big"><label for="units">台数</label><input id="units" type="number" min="1" value="1"></div>
+   <div><label for="kerf">切断代 (mm)</label><input id="kerf" type="number" step="0.1" value="3"></div>
+   <div><label for="trim">端切り (mm・1本の頭)</label><input id="trim" type="number" step="0.1" value="0"></div>
+   <div><label for="dstock">標準の定尺 (mm)</label><input id="dstock" type="text" inputmode="decimal" value="6000"></div>
+   <div><label for="minrem">保管する端材の最小長さ</label><input id="minrem" type="number" value="300"></div>
+   <div><label for="job">件名</label><input id="job" type="text" value="450Dシートレッグ台車"></div>
+  </div>
+ </div>
+</header>
+
+<style>
+.drop{border:2px dashed var(--line);border-radius:10px;padding:18px;text-align:center;background:var(--card)}
+.drop.on{border-color:var(--acc);background:var(--hi)}
+.drop label{display:inline-block;margin-top:8px}
+#imp tbody tr.ng td{color:var(--mut);text-decoration:line-through}
+.pg{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:8px}
+.pg i{display:block;height:100%;width:0;background:var(--acc)}
+</style>
+<section class="band" style="padding-bottom:0"><div class="wrap card"><h2>切断設定・残材在庫</h2><label>最適化方式<select id="priority"><option value="material">材料節約優先</option><option value="work">作業効率優先</option><option value="balance">バランス型</option></select></label><label><input id="reuse" type="checkbox" style="width:22px;min-height:22px"> 在庫残材を優先使用</label><p class="mut">長い順に切断。残材は単本で使用。計算だけでは在庫は変わりません。</p><div class="set"><input id="invSpec" placeholder="規格（例 □40×40×1.6）"><input id="invMat" placeholder="材質（例 STKMRR）"><input id="invLen" type="number" placeholder="長さ mm"><input id="invQty" type="number" value="1" min="1"></div><div class="tools"><button id="invAdd">残材登録</button><button id="finish" class="main">作業完了・残材登録</button><button id="backup">在庫・履歴バックアップ</button><label>復元<input id="restore" type="file" accept=".json"></label></div><div id="inventory"></div><h3>切断履歴</h3><div id="history"></div></div></section><section class="band" style="padding-bottom:0">
+ <div class="wrap card">
+  <h2>図面撮影・OCR認識（Ver.0.4.4）</h2><div class="card" style="margin-bottom:12px"><label><input id="aiToggle" disabled type="checkbox" style="width:24px;min-height:24px;vertical-align:middle"> 高精度AI認識（有料機能・準備中）</label><div id="aiStatus" class="mut"></div><div class="mut">無料OCRは初回にインターネット接続が必要です。画像は端末内で処理します。AI接続は未実装です。</div></div>
+  <div id="drop" class="drop">
+   <div><b>図面PDF（または図面の画像）をここにドロップ</b></div>
+   <div class="mut">部品表と詳細図から、角パイプ・丸パイプ・丸棒・平鋼などの鋼材だけを拾います。板材と購入品は除きます。丸棒の曲げ品は伸び値の表で展開長さを計算します。</div>
+   <div class="tools" style="justify-content:center;margin-top:8px">
+    <label for="file" class="tools" style="gap:6px"><span>PDF・画像</span><input id="file" type="file" accept="application/pdf,image/*" multiple style="max-width:260px"></label>
+    <label for="photo" class="tools" style="gap:6px"><span>写真・カメラ（複数選択可）</span><input id="photo" type="file" accept="image/*" multiple style="max-width:260px"></label>
+   </div>
+   <div id="previews" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:12px"></div><div id="flist" class="tools" style="justify-content:center;margin-top:8px"></div>
+  </div>
+  <div id="impst" class="mut" aria-live="polite" style="margin-top:8px"></div>
+  <div id="impbar" class="pg" hidden><i></i></div>
+  <div class="tools" style="margin-top:8px"><button id="impgo" type="button" class="main" onclick="document.getElementById('ocrDiag').textContent='ボタン反応あり'">無料OCR認識</button><div id="ocrDiag" role="status">JavaScript未起動：Safariで開いてください</div><button id="impstop" hidden>中止</button></div>
+  <div style="margin-top:8px"><label for="ocrText">OCR結果（修正・貼り付け可能）</label><textarea id="ocrText" rows="5" style="width:100%" placeholder="例：□40×40×1.6 1200 4"></textarea><div class="mut">iPhoneの写真アプリで文字を長押ししてコピーし、上欄に貼り付けても利用できます。</div><button id="parseOCR">部品候補を抽出</button><button id="manualOCR">候補を手入力で追加</button><div class="mut">規格 長さ 数量の順で1行ずつ。候補は必ず原図と照合してください。</div></div>
+  <div id="impres" hidden style="margin-top:12px">
+   <div class="scroll"><table id="imp"><thead><tr><th>使う</th><th>部品</th><th>名称</th><th>規格</th><th>長さ</th><th>個数/台</th><th>斜め加算</th><th>備考</th></tr></thead><tbody></tbody></table></div>
+   <div class="tools" style="margin-top:10px"><button id="impadd" class="main">部品リストを置き換える</button><button id="impapp">部品リストに追加する</button><span class="mut">読み取り結果は必ず図面と見比べてください。</span></div>
+  </div>
+ </div>
+</section>
+
+<style>
+.res{display:grid;gap:16px}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.sum .card b{font-size:26px;line-height:1.15;display:block}
+.sum .card .k{font-size:15px;font-weight:700}
+.yl{height:8px;background:var(--line);border-radius:4px;margin-top:8px;overflow:hidden}
+.yl i{display:block;height:100%;background:var(--acc)}
+.pat{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+.ph{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline;margin-bottom:4px}
+.tag{background:var(--acc);color:#fff;border-radius:4px;padding:1px 8px;font-weight:700;font-size:14px}
+svg.bar{width:100%;display:block}
+.cuts{font-size:14px;color:var(--mut)}
+.warn{color:var(--acc);font-weight:700}
+details.nest{margin-top:10px}details.nest summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+.nest tr.best td{background:var(--hi);font-weight:700}
+.nest button{min-height:36px;padding:4px 10px}
+</style>
+<section class="band" style="padding-bottom:0">
+ <div class="wrap">
+  <div class="card">
+   <div class="tools" style="justify-content:space-between"><h2 style="margin:0">材料（規格ごとの材質・定尺・まとめ切り）</h2><button id="applyd">標準の定尺を全規格に入れる</button></div>
+   <div class="mut" style="margin:8px 0">定尺は材料屋さんに合わせて入れてください。カンマ区切りで複数入れると1本ごとに無駄の少ない方を選びます（例：5500,6000）。手元の端材を使うときは「使う端材」に長さ×本数を入れると、定尺より先に端材から取ります（端材は1本ずつ切る扱い）。まとめ本数は何本重ねて一度に切るか、上限はノコに重ねられる最大本数です。「余りの切り方」は、まとめ本数で割り切れない個数を束で切る（余分ができる）か、1本ずつ切るかです。</div>
+   <div class="scroll"><table id="spec"><thead><tr><th>規格</th><th>材質</th><th>定尺 (mm)</th><th>使う端材（長さ×本数）</th><th>まとめ本数</th><th>余りの切り方</th><th>上限</th><th></th></tr></thead><tbody></tbody></table></div>
+  </div>
+ </div>
+</section>
+
+<section class="band">
+ <div class="wrap res">
+  <div class="tools">
+   <h2 style="margin:0;flex:1 1 200px">切断指示書</h2>
+   <button id="optall">全規格のまとめ切りを最適化</button>
+   <button id="dlhtml" class="main" hidden>指示書をダウンロード（印刷用）</button>
+   <button id="dlcsv" hidden>CSV</button>
+   <button id="cp">コピー</button>
+   <span id="msg" class="mut" aria-live="polite"></span>
+  </div>
+  <div id="sum" class="sum"></div>
+  <div id="out" class="res"></div>
+ </div>
+</section>
+
+<style>
+td input,td select{min-height:40px;padding:6px 8px}
+td.n{width:96px}
+.del{min-height:40px;padding:4px 10px}
+.chip{min-height:36px;padding:2px 8px;font-size:14px}
+</style>
+<section class="band" style="padding-top:0">
+ <div class="wrap res">
+  <div class="card">
+   <div class="tools" style="justify-content:space-between"><h2 style="margin:0">部品リスト</h2><label class="tools" for="units2" style="gap:6px"><b>台数</b><input id="units2" type="number" min="1" style="width:90px"></label></div>
+   <div class="mut" style="margin:8px 0">個数は1台あたりです。45°カットの部材は「斜め加算」に足す長さを入れます。</div>
+   <div class="scroll"><table id="parts"><thead><tr><th>規格</th><th>部品 (図番-No)</th><th>長さ (mm)</th><th>個数/台</th><th>斜め加算</th><th></th></tr></thead><tbody></tbody></table></div>
+   <div class="tools" style="margin-top:10px"><button id="add">行を追加</button><button id="clear">全部消す</button><button id="reset">見本（450Dシートレッグ台車）に戻す</button></div>
+  </div>
+ </div>
+</section>
+
+<div id="lock" hidden style="position:fixed;inset:0;background:#121315;color:#ecedef;display:grid;place-items:center;padding:24px;z-index:9;text-align:center"><div><h1 style="font-size:32px">公開期間が終わりました</h1><p>このテスト版は共有から10日間の公開でした。続けて使う場合は作成者に連絡してください。</p></div></div>
+
+
+<script>
+window.addEventListener("error",e=>{const el=document.getElementById("impst");if(el)el.textContent="実行エラー: "+e.message});
+
+{
+const SAMPLE=[];
+// 丸棒の伸び値（自社表）φ: {金型: 伸び}
+const RB={5:{"3R25V":8.0,"6R32V":8.8},6:{"3R25V":9.4},8:{"3R25V":12.0,"3R32V":12.6,"6R32V":12.9,"3R40V":12.6,"6R40V":13.5,"3R50V":12.8},9:{"3R32V":13.0,"3R40V":13.5,"6R50V":14.8},
+10:{"3R32V":15.2,"3R40V":15.4,"3R50V":15.2,"6R40V":15.2,"6R50V":15.4},11:{"3R50V":16.9},12:{"10R80V":19.3,"3R40V":17.6,"15R80V":22.0,"3R50V":18.0,"6R50V":19.0,"6R40V":18.0},
+13:{"3R50V":19.7,"6R50V":20.0,"3R40V":19.3},14:{"10R50V":22.2,"3R50V":21.0},16:{"3R50V":22.8,"6R50V":24.5,"10R80V":24.5},19:{"10R80V":27.0},20:{"10R80V":29.5},21:{"10R80V":31.5}};
+const KEY="cutplan-independent-v01";
+const def=()=>({dstock:"6000",kerf:3,trim:0,minrem:300,units:1,job:"",parts:[],specs:{}});
+let st;try{st=JSON.parse(localStorage.getItem(KEY))||def()}catch(e){st=def()}
+st.aiEnabled=false; st.inventory??=[]; st.history??=[]; st.priority??="material"; st.reuse??=true;
+ const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const f=v=>{v=Math.round(v*10)/10;return Number.isInteger(v)?String(v):v.toFixed(1)};
+const $=id=>document.getElementById(id);
+const L=i=>String.fromCharCode(65+i);
+const msg=t=>{$("msg").textContent=t;clearTimeout(msg.t);msg.t=setTimeout(()=>$("msg").textContent="",3500)};
+const ids=["dstock","kerf","trim","minrem","units","job"];
+function syncTop(){st.dstock??="6000";ids.forEach(k=>$(k).value=st[k]);$("units2").value=st.units}
+ids.forEach(k=>$(k).addEventListener("input",()=>{st[k]=$(k).type==="number"?+$(k).value:$(k).value;if(k==="dstock"){save();return}if(k==="units")$("units2").value=st.units;save();calc()}));
+$("units2").addEventListener("input",()=>{st.units=Math.max(1,+$("units2").value||1);$("units").value=st.units;save();calc()});
+
+const guessMat=s=>/丸棒/.test(s)?"SGD":/^□/.test(s)?"STKMRR":/^φ34/.test(s)?"STK":/^φ/.test(s)?"SGP":/^FB/.test(s)?"SS400":"";
+function specList(){const o=[];st.parts.forEach(p=>{if(p.s&&!o.includes(p.s))o.push(p.s)});o.forEach(s=>{const c=st.specs[s]||(st.specs[s]={});c.stock??=(st.dstock||"6000");c.mat??=guessMat(s);c.b??=1;c.mode??="ceil";c.max??=6});return o}
+function drawSpecs(){
+ const sp=specList();
+ $("spec").tBodies[0].innerHTML=sp.map((s,i)=>{const c=st.specs[s];return `<tr><td>${esc(s)}</td>
+ <td style="min-width:100px"><input id="sa${i}" data-s="${esc(s)}" data-k="mat" value="${esc(c.mat)}"></td>
+ <td style="min-width:170px"><input id="sk${i}" data-s="${esc(s)}" data-k="stock" value="${esc(c.stock)}" inputmode="decimal"><div class="tools" style="gap:4px;margin-top:4px">${["4000","5500","6000","5500,6000"].map(v=>`<button class="chip" data-st="${esc(s)}" data-v="${v}">${v}</button>`).join("")}</div></td>
+ <td style="min-width:150px"><input id="sr${i}" data-s="${esc(s)}" data-k="rem" value="${esc(c.rem||"")}" placeholder="例 2500×1, 1800×2"></td>
+ <td class="n"><input id="sb${i}" data-s="${esc(s)}" data-k="b" type="number" min="1" value="${c.b}"></td>
+ <td style="min-width:150px"><select id="sm${i}" data-s="${esc(s)}" data-k="mode"><option value="ceil"${c.mode==="ceil"?" selected":""}>束で切る（余分ができる）</option><option value="mix"${c.mode==="mix"?" selected":""}>余りは1本ずつ</option></select></td>
+ <td class="n"><input id="sx${i}" data-s="${esc(s)}" data-k="max" type="number" min="1" value="${c.max}"></td>
+ <td><button data-opt="${esc(s)}" style="min-height:40px;white-space:nowrap">最適化</button></td></tr>`}).join("");
+}
+$("spec").addEventListener("input",e=>{const t=e.target;if(!t.dataset.s)return;const c=st.specs[t.dataset.s];const k=t.dataset.k;c[k]=k==="b"||k==="max"?Math.max(1,+t.value||1):t.value;save();calc()});
+$("spec").addEventListener("click",e=>{if(e.target.dataset.st){st.specs[e.target.dataset.st].stock=e.target.dataset.v;save();drawSpecs();calc();return}const s=e.target.dataset.opt;if(s===undefined)return;optimize(s);drawSpecs();calc();msg(`${s} を最適化しました`)});
+$("applyd").addEventListener("click",()=>{specList().forEach(s=>st.specs[s].stock=st.dstock||"6000");save();drawSpecs();calc();msg(`全規格の定尺を ${st.dstock} にしました`)});
+$("optall").addEventListener("click",()=>{specList().forEach(optimize);drawSpecs();calc();msg("全規格を最適化しました")});
+
+function drawParts(){
+ $("parts").tBodies[0].innerHTML=st.parts.map((p,i)=>`<tr>
+ <td style="min-width:130px"><input id="ps${i}" data-i="${i}" data-k="s" value="${esc(p.s)}" list="sl"></td>
+ <td style="min-width:130px"><input id="pn${i}" data-i="${i}" data-k="n" value="${esc(p.n)}"></td>
+ <td class="n"><input id="pl${i}" data-i="${i}" data-k="l" type="number" step="0.1" value="${p.l}"></td>
+ <td class="n"><input id="pq${i}" data-i="${i}" data-k="q" type="number" min="0" value="${p.q}"></td>
+ <td class="n"><input id="pa${i}" data-i="${i}" data-k="a" type="number" step="0.1" value="${p.a}"></td>
+ <td style="width:70px"><button class="del" data-del="${i}" aria-label="行を削除">削除</button></td></tr>`).join("")+`<datalist id="sl">${specList().map(s=>`<option value="${esc(s)}">`).join("")}</datalist>`;
+}
+$("parts").addEventListener("input",e=>{const t=e.target;if(t.dataset.i===undefined)return;const p=st.parts[+t.dataset.i];p[t.dataset.k]=["l","q","a"].includes(t.dataset.k)?+t.value:t.value;save();if(t.dataset.k==="s")drawSpecs();calc()});
+$("parts").addEventListener("click",e=>{const d=e.target.dataset.del;if(d===undefined)return;st.parts.splice(+d,1);save();drawParts();drawSpecs();calc()});
+$("add").addEventListener("click",()=>{const l=st.parts[st.parts.length-1];st.parts.push({s:l?l.s:"",n:"",l:0,q:1,a:0});save();drawParts();calc();$("pn"+(st.parts.length-1)).focus()});
+$("clear").addEventListener("click",()=>{if(!$("clear").dataset.sure){$("clear").dataset.sure=1;$("clear").textContent="もう一度押すと消えます";setTimeout(()=>{delete $("clear").dataset.sure;$("clear").textContent="全部消す"},3000);return}st.parts=[];save();drawParts();drawSpecs();calc();delete $("clear").dataset.sure;$("clear").textContent="全部消す"});
+$("reset").addEventListener("click",()=>{const k=st.specs;st=def();st.parts=SAMPLE.map(r=>({s:r[0],n:r[1],l:r[2],q:r[3],a:r[4]}));st.job="450Dシートレッグ台車";st.specs=k;save();syncTop();drawParts();drawSpecs();calc();msg("見本に戻しました")});
+
+// ---------- 計算 ----------
+function pack(pieces,stocks,K,T,rems=[]){
+ const bars=rems.map(r=>({stock:r.len,rem:r.len-T,cuts:[],source:r.id}));
+ for(const p of pieces.slice().sort((a,b)=>b.len-a.len)){
+  const fits=b=>p.len<=b.rem+1e-7;
+  let best=bars.filter(fits).sort((a,b)=>Number(!a.source)-Number(!b.source)||a.rem-b.rem)[0];
+  if(!best){const stock=stocks[0];if(p.len>stock-T+1e-7)throw Error('定尺不足');best={stock,rem:stock-T,cuts:[]};bars.push(best)}
+  best.cuts.push(p);best.rem=Math.max(0,best.rem-p.len-K);
+ }
+ return bars.filter(b=>b.cuts.length).map(b=>{const used=T+b.cuts.reduce((v,c)=>v+c.len,0)+K*(b.cuts.length-1);const stock=b.source?b.stock:stocks.slice().reverse().find(x=>x>=used-1e-7);return {stock,rm:!!b.source,source:b.source,cuts:b.cuts,left:Math.max(0,stock-used-K),k:1}});
+}
+function plan(spec,B,mode){try{
+ const cfg=st.specs[spec],K=+st.kerf,T=+st.trim,U=+st.units;
+ B=+(B??cfg.b);mode=mode??cfg.mode;
+ if(![K,T,U,B].every(Number.isFinite)||K<0||T<0||!Number.isInteger(U)||U<1||!Number.isInteger(B)||B<1||B>100)throw Error('入力値を確認してください');
+ const stocks=String(cfg.stock).split(/[,、\s]+/).map(Number).filter(x=>Number.isFinite(x)&&x>0).sort((a,b)=>b-a);if(!stocks.length)throw Error('定尺を入れてください');
+ const rems=[];if(st.reuse)for(const r of st.inventory.filter(r=>r.spec===spec&&r.mat===cfg.mat))for(let i=0;i<r.qty;i++)rems.push({id:r.id,len:r.len});
+ String(cfg.rem||'').split(/[,、\s]+/).forEach(t=>{const m=t.match(/^(\d+(?:\.\d+)?)(?:[x×*＊](\d+))?$/);if(m)for(let i=0;i<Math.min(1000,+m[2]||1);i++)rems.push({id:'manual',len:+m[1]})});
+ const need={},A=[],R=[],all=[];let count=0;
+ for(const p of st.parts.filter(p=>p.s===spec)){if(!p.q)continue;const n=p.q*U,len=+p.l+(+p.a||0),key=p.n||'?';if(!Number.isInteger(n)||n<0||!Number.isFinite(len)||len<=0|| (count+=n)>20000)throw Error('部品寸法・数量を確認してください');if(need[key]&&need[key].len!==len)throw Error('同じ図番に異なる寸法があります');const o=need[key]??={need:0,made:0,len,orig:p.l,a:+p.a||0};o.need+=n;for(let i=0;i<n;i++)all.push({n:key,len});}
+ const rb=rems.map(r=>({...r,free:r.len-T,cuts:[]}));const remaining=[];
+ for(const p of all.sort((a,b)=>b.len-a.len)){const b=rb.filter(r=>r.free>=p.len-1e-7).sort((a,b)=>a.free-b.free)[0];if(b){b.cuts.push(p);b.free=Math.max(0,b.free-p.len-K);need[p.n].made++}else remaining.push(p)}
+ const groups={};for(const p of remaining)(groups[p.n]??=[]).push(p);
+ for(const g of Object.values(groups)){const n=g.length,lay=mode==='mix'?Math.floor(n/B):Math.ceil(n/B),rem=mode==='mix'?n-lay*B:0;for(let i=0;i<lay;i++)A.push(g[0]);for(let i=0;i<rem;i++)R.push(g[0]);need[g[0].n].made+=lay*B+rem;}
+ const pats=[...rb.filter(r=>r.cuts.length).map(r=>({stock:r.len,rm:true,source:r.id,cuts:r.cuts,left:r.free,k:1,m:1})),...pack(A,stocks,K,T).map(p=>({...p,m:B})),...pack(R,stocks,K,T).map(p=>({...p,m:1}))];
+ pats.sort((a,b)=>b.cuts[0].len-a.cuts[0].len||b.m-a.m);
+ const total=pats.reduce((s,p)=>s+p.k*p.m,0),ops=pats.reduce((s,p)=>s+p.k*(p.cuts.length+(T>0?1:0)),0),stockLen=pats.reduce((s,p)=>s+p.k*p.m*p.stock,0),newLen=pats.filter(p=>!p.rm).reduce((s,p)=>s+p.k*p.m*p.stock,0);
+ const partLen=Object.values(need).reduce((s,n)=>s+n.need*n.len,0),surplus=Object.values(need).reduce((s,n)=>s+n.made-n.need,0),byStock={};for(const p of pats){const k=(p.rm?'端材':'')+p.stock;byStock[k]=(byStock[k]||0)+p.k*p.m}return{spec,pats,B,mode,K,T,total,ops,stockLen,newLen,surplus,byStock,yield:stockLen?partLen/stockLen:0,need};
+ }catch(e){return{spec,err:e.message}}}
+function nestTable(spec){const c=st.specs[spec],rows=[];for(let b=1;b<=Math.min(100,Math.max(1,+c.max||1));b++)for(const m of b===1?['mix']:['ceil','mix']){const r=plan(spec,b,m);if(!r.err)rows.push(r)}const score=r=>r.newLen+ r.ops*300;rows.sort((a,b)=>st.priority==='work'?a.ops-b.ops||a.newLen-b.newLen||a.surplus-b.surplus:st.priority==='balance'?score(a)-score(b)||a.surplus-b.surplus:a.newLen-b.newLen||a.surplus-b.surplus||a.ops-b.ops);return rows;}
+function optimize(spec){const r=nestTable(spec)[0];if(r){st.specs[spec].b=r.B;st.specs[spec].mode=r.mode;save()}}
+
+const COL=["var(--pc)","var(--pc2)"];
+// 連続する同じ部品をまとめる
+const grp=cuts=>{const g=[];cuts.forEach(c=>{const l=g[g.length-1];if(l&&l.n===c.n&&l.len===c.len)l.c++;else g.push({n:c.n,len:c.len,c:1})});return g};
+const gTxt=(x,r)=>{const nm=x.n&&x.n!=="?"?x.n+" ":"";const a=r&&r.need[x.n]?.a?`（${f(r.need[x.n].orig)}+斜め${f(r.need[x.n].a)}）`:"";return `${nm}${f(x.len)}${x.c>1?` ×${x.c}`:""}${a}`};
+const lab=n=>{const m=String(n).match(/(\d{3})-(\d+)$/);return m?m[1]+"-"+m[2]:n};
+function barSVG(p,K,T,w,uid){
+ const Ls=p.stock,pad=14,W=Math.max(320,w),sc=(W-pad*2)/Ls,y=34,h=30;
+ let x=pad,s=`<svg class="bar" viewBox="0 0 ${W} 150" width="${W}" height="150" xmlns="http://www.w3.org/2000/svg" font-family="Noto Sans JP,sans-serif" style="color:inherit">`;
+ s+=`<line x1="${pad}" y1="14" x2="${W-pad}" y2="14" stroke="currentColor"/><line x1="${pad}" y1="8" x2="${pad}" y2="${y}" stroke="currentColor" stroke-width=".6"/><line x1="${W-pad}" y1="8" x2="${W-pad}" y2="${y}" stroke="currentColor" stroke-width=".6"/><text x="${W/2}" y="11" text-anchor="middle" font-size="12" fill="currentColor">${pTitle(p)}</text>`;
+ const marks=[];let pos=T,lv=0;
+ if(T>0){s+=`<rect x="${x}" y="${y}" width="${T*sc}" height="${h}" fill="#888"/>`;x+=T*sc}
+ const G=grp(p.cuts);let ci=0;
+ G.forEach((g,gi)=>{const x0=x;
+  for(let j=0;j<g.c;j++){const wd=g.len*sc;
+   s+=`<rect x="${x}" y="${y}" width="${wd}" height="${h}" fill="${COL[gi%2]}" stroke="currentColor" stroke-width=".8"/>`;
+   if(j===0&&wd>58)s+=`<text x="${x+wd/2}" y="${y+h/2+4}" text-anchor="middle" font-size="11" fill="currentColor">${esc(lab(g.n))}</text>`;
+   x+=wd;pos+=g.len;marks.push(pos);ci++;
+   if(ci<p.cuts.length||p.left>0){s+=`<rect x="${x}" y="${y-3}" width="${Math.max(1.2,K*sc)}" height="${h+6}" fill="#ff4f00"/>`;x+=K*sc;pos+=K}}
+  const x1=x-(ci<p.cuts.length||p.left>0?K*sc:0),wd=x1-x0,t=g.c>1?`${f(g.len)} ×${g.c}`:f(g.len);
+  const dy=y+h+16+(wd<44?(lv++%2)*14:0);
+  s+=`<line x1="${x0}" y1="${y+h}" x2="${x0}" y2="${dy+3}" stroke="currentColor" stroke-width=".5"/><line x1="${x1}" y1="${y+h}" x2="${x1}" y2="${dy+3}" stroke="currentColor" stroke-width=".5"/><line x1="${x0}" y1="${dy}" x2="${x1}" y2="${dy}" stroke="currentColor" stroke-width=".8"/><text x="${(x0+x1)/2}" y="${dy-3}" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor">${t}</text>`});
+ if(p.left>0){const wd=p.left*sc;
+  s+=`<defs><pattern id="ht${uid}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#999" stroke-width="2"/></pattern></defs><rect x="${x}" y="${y}" width="${wd}" height="${h}" fill="url(#ht${uid})" stroke="currentColor" stroke-width=".8"/>`;
+  s+=wd>48?`<text x="${x+wd/2}" y="${y+h+16}" text-anchor="middle" font-size="12" fill="currentColor">残 ${f(p.left)}</text>`:`<text x="${W-pad}" y="${y-5}" text-anchor="end" font-size="11" fill="currentColor">残 ${f(p.left)}</text>`}
+ s+=`<text x="${pad}" y="140" font-size="11" fill="currentColor">切断位置（端から）：${marks.map(f).join(" / ")}</text>`;
+ return s+"</svg>";
+}
+const stTxt=(k)=>String(k).startsWith("端材")?`端材${f(+k.slice(2))}`:`${f(k/1000)}m`;
+const stTxt2=(k)=>String(k).startsWith("端材")?`端材${f(+k.slice(2))}`:f(k);
+const pTitle=p=>`${p.rm?"端材":"定尺"} ${f(p.stock)}`;
+const opsTxt=(p)=>`${p.m}本まとめ × ${p.k}組（${p.cuts.length}切断位置/組）`;
+let last=[];
+function calc(){
+ const sp=specList();last=sp.map(s=>plan(s));
+ const w=Math.min(1200,$("out").clientWidth||900);
+ $("sum").innerHTML=last.map(r=>r.err?`<div class="card"><div class="k">${esc(r.spec)}</div><div class="warn">${esc(r.err)}</div></div>`:
+  `<div class="card"><div class="k">${esc(r.spec)}　${esc(st.specs[r.spec].mat||"")}</div><b>${Object.entries(r.byStock).map(([s,n])=>`${stTxt(s)} × ${n}本`).join("　")}</b><div class="mut">切断 ${r.ops}回　まとめ ${r.B}本　歩留まり ${(r.yield*100).toFixed(1)}%</div><div class="yl"><i style="width:${(r.yield*100).toFixed(1)}%"></i></div></div>`).join("")||`<div class="mut">部品リストが空です。</div>`;
+ let uid=0;
+ $("out").innerHTML=last.filter(r=>!r.err).map(r=>{
+  const extra=Object.entries(r.need).filter(([n,v])=>v.made>v.need).map(([n,v])=>`${esc(n)} +${v.made-v.need}個`);
+  const nt=nestTable(r.spec).slice(0,8);
+  return `<div class="card"><h3>${esc(r.spec)}　${esc(st.specs[r.spec].mat||"")}　合計 ${r.total}本・切断 ${r.ops}回</h3>
+  ${extra.length?`<div class="mut">まとめ切りで余分にできる部品：${extra.join("、")}</div>`:""}
+  ${r.pats.map((p,i)=>`<div class="pat"><div class="ph"><span class="tag">パターン${L(i)}</span><b>${pTitle(p)} × ${p.k*p.m}本</b><span class="mut">${opsTxt(p)}　端材 ${f(p.left)}${p.left>=+st.minrem?"（保管）":p.left>0?"（スクラップ）":""}</span></div>
+  ${barSVG(p,r.K,r.T,w-34,uid++)}
+  <div class="cuts">切る順：${grp(p.cuts).map((g,j)=>`${j+1}. ${esc(gTxt(g,r))}`).join("　")}</div></div>`).join("")}
+  <details class="nest"><summary>まとめ切りの比較（ネスティング）</summary><div class="scroll"><table><thead><tr><th>まとめ本数</th><th>余りの切り方</th><th>定尺本数</th><th>切断回数</th><th>余分な部品</th><th>歩留まり</th><th></th></tr></thead><tbody>
+  ${nt.map((n,i)=>`<tr class="${i===0?"best":""}"><td>${n.B}本</td><td>${n.B===1?"—":n.mode==="mix"?"1本ずつ":"束で切る"}</td><td>${Object.entries(n.byStock).map(([s,c])=>`${stTxt2(s)}×${c}`).join("、")}</td><td>${n.ops}回</td><td>${n.surplus}個</td><td>${(n.yield*100).toFixed(1)}%</td><td>${n.B===r.B&&n.mode===r.mode?"使用中":`<button data-ap="${esc(r.spec)}" data-b="${n.B}" data-m="${n.mode}">これにする</button>`}</td></tr>`).join("")}
+  </tbody></table></div><div class="mut">選択した最適化方式で比較。バランス型は切断1回を新品300mm相当として評価。上限本数（規格表）まで比べています。</div></details></div>`}).join("");
+}
+$("out").addEventListener("click",e=>{const t=e.target;if(!t.dataset.ap)return;const c=st.specs[t.dataset.ap];c.b=+t.dataset.b;c.mode=t.dataset.m;save();drawSpecs();calc()});
+
+// ---------- 出力 ----------
+const text=()=>`切断指示書　${st.job}　台数${st.units}　切断代${st.kerf}mm\n`+last.map(r=>r.err?`■${r.spec}：${r.err}`:`■${r.spec} ${st.specs[r.spec].mat||""}　合計${r.total}本・切断${r.ops}回\n`+r.pats.map((p,i)=>`  ${L(i)}：${pTitle(p)}×${p.k*p.m}本（${opsTxt(p)}）　${grp(p.cuts).map(g=>gTxt(g)).join(" + ")}　残${f(p.left)}`).join("\n")).join("\n");
+function csv(){const rows=[["規格","材質","パターン","定尺","本数","まとめ本数","切断回数","切り方","端材"]];
+ last.forEach(r=>{if(!r.err)r.pats.forEach((p,i)=>rows.push([r.spec,st.specs[r.spec].mat||"",L(i),(p.rm?"端材":"")+p.stock,p.k*p.m,p.m,p.k,grp(p.cuts).map(g=>gTxt(g)).join(" / "),f(p.left)]))});
+ return "﻿"+rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(",")).join("\r\n")}
+function sheet(){const d=new Date(),ds=`${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}`;let u=0;
+ const body=last.filter(r=>!r.err).map(r=>`<section><h2>${esc(r.spec)}　${esc(st.specs[r.spec].mat||"")}　合計 ${r.total}本（${Object.entries(r.byStock).map(([s,n])=>`${stTxt2(s)}×${n}本`).join("、")}）　切断 ${r.ops}回　歩留まり ${(r.yield*100).toFixed(1)}%</h2>`+
+  r.pats.map((p,i)=>`<div class="p"><div><b>パターン${L(i)}</b>　${pTitle(p)} × ${p.k*p.m}本　${opsTxt(p)}　端材 ${f(p.left)}</div>${barSVG(p,r.K,r.T,1000,u++)}<div class="c">切る順：${grp(p.cuts).map((g,j)=>`${j+1}. ${esc(gTxt(g,r))}`).join("　")}</div></div>`).join("")+`</section>`).join("");
+ return `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>切断指示書 ${esc(st.job)}</title><style>@page{size:A4 landscape;margin:10mm}body{font:12px/1.5 "Noto Sans JP","Yu Gothic","Meiryo",sans-serif;color:#000;margin:0}h1{font-size:18px;margin:0 0 4px}h2{font-size:14px;margin:14px 0 6px;border-bottom:1px solid #000}.p{break-inside:avoid;margin-bottom:8px}.c{font-size:11px}svg{width:100%;height:auto}</style></head><body><h1>切断指示書　${esc(st.job)}</h1><div>作成日 ${ds}　台数 ${esc(st.units)}　切断代 ${esc(st.kerf)}mm　端切り ${esc(st.trim)}mm（ブラウザで開いて印刷してください）</div>${body}</body></html>`}
+$("cp").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(text());msg("コピーしました")}catch(e){msg("コピーできませんでした")}});
+
+// ---------- 図面読み込み ----------
+let files=[],found=[],ctl=null;
+const normSpec=s=>String(s||"").replace(/[xX＊*]/g,"×").replace(/ｔ|t/g,"").replace(/\s+/g,"").replace(/^(\d)/,"□$1").replace(/×+/g,"×");
+let previewUrls=[];let ocrBusy=false;const received=new WeakMap();
+function isImage(f){return /^image\//.test(f.type)||/\.(jpe?g|png|heic|heif|webp|gif)$/i.test(f.name)}
+function setFiles(fl){const incoming=Array.from(fl||[]); if(ocrBusy)return;files.push(...incoming);invalidateOCR();showFiles();if(!incoming.length) $("impst").textContent="写真が受け渡されませんでした。写真ライブラリから選択するかSafariで開いてください。";}
+function invalidateOCR(){found=[];$("ocrText").value="";drawImp()}
+function showFiles(){
+ $("impgo").disabled=false;
+ previewUrls.forEach(u=>URL.revokeObjectURL(u));previewUrls=[];
+ const area=$("previews");area.replaceChildren();
+ files.forEach((f,i)=>{const card=document.createElement('div');card.className='card';
+ if(!/pdf/i.test(f.type)&&!/\.pdf$/i.test(f.name)){const img=document.createElement('img');const u=URL.createObjectURL(f);previewUrls.push(u);img.src=u;img.alt='図面 '+(i+1);img.style.cssText='width:100%;max-height:260px;object-fit:contain';img.onerror=()=>{img.replaceWith(document.createTextNode('画像のプレビュー非対応。JPEGで撮影・選択してください。'))};card.append(img)}
+ const name=document.createElement('div');name.textContent=f.name;name.style.overflowWrap='anywhere';card.append(name);
+ const del=document.createElement('button');del.textContent='× この写真・ファイルを削除';del.disabled=ocrBusy;del.onclick=()=>{if(ocrBusy)return;files.splice(i,1);invalidateOCR();showFiles()};card.append(del);area.append(card)});
+ $("flist").replaceChildren();if(files.length){const b=document.createElement("button");b.textContent="すべて削除";b.disabled=ocrBusy;b.onclick=()=>{if(!ocrBusy&&confirm("すべての写真・ファイルを削除しますか？")){files=[];invalidateOCR();showFiles()}};$("flist").append(b)};$("impst").textContent=files.length?`${files.length}件を追加しました。無料OCR認識を押してください。`:'カメラで撮影、または写真を選択してください。';
+}
+function receiveInput(e){const el=e.target;const list=Array.from(el.files||[]);if(!list.length)return;const signature=list.map(f=>[f.name,f.size,f.lastModified].join(':')).join('|');if(received.get(el)===signature)return;received.set(el,signature);setFiles(list)}
+for(const id of ['file','photo']){const el=$(id);el.addEventListener('change',receiveInput);el.addEventListener('input',receiveInput);el.addEventListener('click',()=>{el.value='';received.delete(el)})}
+window.addEventListener('focus',()=>setTimeout(()=>{for(const id of ['file','photo'])receiveInput({target:$(id)})},400));
+const dz=$("drop");["dragenter","dragover"].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.add("on")}));
+["dragleave","drop"].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.remove("on")}));
+dz.addEventListener("drop",e=>setFiles(e.dataTransfer.files));
+async function pageImages(file){
+ const out=[];
+ const tile=async cv=>{const W=cv.width,H=cv.height,blobs=[];for(const [x,y] of [[0,0],[1,0],[0,1],[1,1]]){const c=document.createElement("canvas"),w=Math.ceil(W*0.55),h=Math.ceil(H*0.55);c.width=w;c.height=h;c.getContext("2d").drawImage(cv,x?W-w:0,y?H-h:0,w,h,0,0,w,h);blobs.push(await new Promise(r=>c.toBlob(r,"image/jpeg",0.88)))}return blobs};
+ if(file.type==="application/pdf"){
+  const pdf=await window.pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;
+  for(let i=1;i<=pdf.numPages;i++){const pg=await pdf.getPage(i),v=pg.getViewport({scale:1}),sc=2600/Math.max(v.width,v.height),vp=pg.getViewport({scale:sc});
+   const cv=document.createElement("canvas");cv.width=vp.width;cv.height=vp.height;const cx=cv.getContext("2d");cx.fillStyle="#fff";cx.fillRect(0,0,cv.width,cv.height);
+   await pg.render({canvasContext:cx,viewport:vp}).promise;out.push({name:`${file.name} p${i}`,blobs:await tile(cv)})}
+ }else{const bm=await createImageBitmap(file),cv=document.createElement("canvas");cv.width=bm.width;cv.height=bm.height;cv.getContext("2d").drawImage(bm,0,0);out.push({name:file.name,blobs:await tile(cv)})}
+ return out;
+}
+const PROMPT=`あなたは鋼材加工の図面を読む担当です。画像は図面1ページを4分割したもの（左上・右上・左下・右下、少し重なりあり）です。
+部品表と詳細図から「鋼材（長尺材）」だけを抜き出してください：角パイプ、丸パイプ、丸棒、平鋼、アングル、チャンネルなど。
+除外：板材（SPHC・SPCC・SUSなどのプレートで「t○-幅x長さ」表記のもの）、ボルト・ナット・座金、キャスター、ゴム、ロングエルボなどの購入品、プレスの成型品。
+図番は表題欄の図番を使う。同じ部品が重なりで2回見えても1回だけ書く。
+JSON配列だけを返す。部品が無ければ []。各要素：
+{"drawing":"D5070302","no":"4","name":"角パイプ(水抜き穴)","material":"STKMRR","spec":"□40×40×1.6","length":1010,"qty":2,"cut45":false,"bend":null,"note":""}
+・specは角パイプ「□幅×高さ×板厚」、丸パイプ「φ外径×肉厚」、丸棒「φ径」、平鋼「FB 厚×幅」。
+・lengthは部品表の長さ(mm、数値)。qtyは1台あたりの個数。45°カットがある部材はcut45:true。
+・丸棒やパイプの曲げ品は bend に {"d":径,"legs":[外寸の各辺の長さ],"bends":曲げ数,"bigR":曲げRが大きく描かれていればtrue} を入れる。
+・読めない値はnullにしてnoteに理由を書く。`;
+function devLen(b){if(!b||!b.legs||!b.d)return null;const t=RB[Math.round(b.d)];if(!t)return{err:`φ${b.d}の伸び値が表にありません`};
+ const die=b.bigR?"6R50V":"3R50V",alt=Object.keys(t);const k=t[die]!=null?die:alt[0];const len=b.legs.reduce((s,v)=>s+(+v||0),0)-(b.bends||b.legs.length-1)*t[k];return{len,die:k,nobi:t[k]}}
+$("impstop").addEventListener("click",()=>ctl?.abort());
+function drawImp(){
+ $("impres").hidden=!found.length;
+ const field=(r,i,k,type='text')=>`<input aria-label="${k}" data-i="${i}" data-k="${k}" type="${type}" value="${esc(r[k]??'')}" style="min-width:90px;width:100%" ${type==='number'?'min="0" step="any"':''}>`;
+ $("imp").tBodies[0].innerHTML=found.map((r,i)=>`<tr><td><input type="checkbox" data-i="${i}" data-k="use" ${r.use?'checked':''} style="width:22px;min-height:22px"></td><td>${esc(r.no)}</td><td>${esc(r.name)}</td><td>${field(r,i,'spec')}</td><td>${field(r,i,'length','number')}</td><td>${field(r,i,'qty','number')}</td><td>${field(r,i,'add','number')}</td><td>${esc(r.note)}</td></tr>`).join('');
+}
+$("imp").addEventListener('input',e=>{const {i,k}=e.target.dataset;if(i===undefined)return;found[+i][k]=k==='use'?e.target.checked:e.target.value});
+function addFound(replace){const selected=found.filter(r=>r.use);if(!selected.length)return alert('原図と照合し、使う部品にチェックしてください。');if(selected.some(r=>!String(r.spec).trim()||!Number.isFinite(+r.length)||+r.length<=0||!Number.isSafeInteger(+r.qty)||+r.qty<=0||!Number.isFinite(+r.add)||+r.add<0))return alert('規格・長さ・数量・斜め加算を確認してください。');if(!confirm(`${selected.length}件を${replace?'置き換え':'追加'}して計算しますか？`))return;
+ const stamp=Date.now();const rows=selected.map((r,i)=>({s:String(r.spec).trim(),n:`OCR-${stamp}-${i+1}`,l:+r.length,q:+r.qty,a:+r.add||0}));
+ st.parts=replace?rows:st.parts.concat(rows);save();drawParts();drawSpecs();calc();selected.forEach(r=>r.use=false);drawImp();$('impst').textContent=`${rows.length}件を部品リストに反映し、材料取りを再計算しました。材質・定尺も確認してください。`;msg(`${rows.length}件を部品リストに入れました`);
+}
+$('manualOCR').onclick=()=>{found.push({no:String(found.length+1),name:'手入力',spec:'',length:'',qty:'',add:0,use:false,note:'原図と照合'});drawImp()};
+$("impadd").addEventListener("click",()=>addFound(true));$("impapp").addEventListener("click",()=>addFound(false));
+
+
+function loadLib(url,check){if(check())return Promise.resolve();return new Promise((resolve,reject)=>{const tag=document.createElement('script');tag.src=url;tag.onload=()=>check()?resolve():reject(Error('ライブラリ初期化失敗'));tag.onerror=()=>reject(Error('ライブラリを取得できません。通信とSafariを確認してください。'));setTimeout(()=>reject(Error("ライブラリ取得がタイムアウトしました")),30000);document.head.append(tag)})}
+async function cleanPhoto(file){const img=new Image(),url=URL.createObjectURL(file);try{await new Promise((ok,no)=>{img.onload=ok;img.onerror=()=>no(Error('画像を開けません'));img.src=url});const c=document.createElement('canvas'),scale=Math.min(2,3000/Math.max(img.width,img.height));c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);const ctx=c.getContext('2d');ctx.drawImage(img,0,0,c.width,c.height);const d=ctx.getImageData(0,0,c.width,c.height);for(let i=0;i<d.data.length;i+=4){const v=Math.max(d.data[i],d.data[i+1],d.data[i+2]);const g=Math.max(0,Math.min(255,(v-100)*1.65));d.data[i]=d.data[i+1]=d.data[i+2]=g}ctx.putImageData(d,0,0);return c}finally{URL.revokeObjectURL(url)}}
+function parseOCR(raw){const rows=[];for(const line of raw.normalize('NFKC').split(/\r?\n/)){const table=line.match(/(\d+)\s+([□口φΦØL])\s*(\d+(?:\.\d+)?(?:\s*[xX×*]\s*t?\d+(?:\.\d+)?){0,2})\s*[-−–ー]\s*(\d+(?:\.\d+)?)\s*$/i);if(table&&!/プレート|カップ/.test(line)){rows.push({drawing:'OCR',no:String(rows.length+1),name:'要確認',spec:table[2].replace('口','□')+table[3].replace(/\s|t/g,'').replace(/[xX*]/g,'×'),length:+table[4],qty:+table[1],add:0,use:false,note:'原図・材質を確認'});continue}const m=line.replace(/[│|]/g,' ').replace(/(\d)\s*mm\b/gi,'$1').replace(/(\d)\s*(?:個|本)\s*$/,'$1').match(/(?:^|\s)([□口φΦØ]|FB\s*|L\s*|C\s*|H\s*)(\d+(?:\.\d+)?(?:\s*[xX×*]\s*\d+(?:\.\d+)?){0,2})\s+(\d+(?:\.\d+)?)\s+(\d+)\s*$/i);if(!m)continue;const len=+m[3],qty=+m[4];if(len<=0||qty<=0||!Number.isSafeInteger(qty))continue;rows.push({drawing:'OCR',no:String(rows.length+1),name:'要確認',spec:(m[1]==='口'?'□':m[1].trim())+m[2].replace(/\s/g,'').replace(/[xX*]/g,'×'),length:len,qty,add:0,use:false,note:'原図・材質・斜め切りを確認'})}return rows}
+$('parseOCR').onclick=()=>{found=parseOCR($('ocrText').value);drawImp();$('impst').textContent=found.length?`${found.length}件の候補。確認後にチェックしてください。`:'文字認識結果から候補を抽出できませんでした。規格 長さ 数量の順に修正するか、候補を手入力で追加してください。'};
+$('impgo').addEventListener('click',async()=>{ $('ocrDiag').textContent=ocrBusy?'認識処理中です':'OCRボタン反応あり';if(ocrBusy)return;for(const id of ['file','photo'])receiveInput({target:$(id)});if(!files.length){$('impst').textContent='写真がまだ追加されていません。上の写真選択からカメラを選んでください。';return;}const button=$('impgo');ocrBusy=true;showFiles();button.disabled=false;let worker;try{$('impst').textContent='OCR準備中（初回は通信が必要）';await loadLib('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',()=>!!window.Tesseract);worker=await Promise.race([Tesseract.createWorker('jpn+eng',1,{logger:m=>{$('impst').textContent=`OCR ${m.status} ${Math.round((m.progress||0)*100)}%`}}),new Promise((_,reject)=>setTimeout(()=>reject(Error('OCR初期化タイムアウト。Safariで開くか写真アプリの文字認識を利用してください')),60000))]);let output=[];for(const file of files.slice()){if(/pdf/i.test(file.type)||/\.pdf$/i.test(file.name)){await loadLib('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',()=>!!window.pdfjsLib);pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';const doc=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;for(let i=1;i<=doc.numPages;i++){const page=await doc.getPage(i),v=page.getViewport({scale:2}),c=document.createElement('canvas');c.width=v.width;c.height=v.height;await page.render({canvasContext:c.getContext('2d'),viewport:v}).promise;output.push((await worker.recognize(c)).data.text)}}else{output.push((await Promise.race([worker.recognize(await cleanPhoto(file)),new Promise((_,reject)=>setTimeout(()=>reject(Error("画像認識タイムアウト")),90000))])).data.text)}$('ocrText').value=output.join('\n')} $('parseOCR').click()}catch(e){$('impst').textContent='OCR失敗：'+e.message+'。JPEG写真またはSafariで再試行してください。'}finally{try{if(worker)await Promise.race([worker.terminate(),new Promise(r=>setTimeout(r,3000))])}finally{ocrBusy=false;button.disabled=false;document.querySelectorAll("#previews button,#flist button").forEach(b=>b.disabled=false)}}});
+
+// ---------- 起動 ----------
+function uid(){return globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2)}
+function renderInventory(){ $('inventory').innerHTML=st.inventory.map(r=>`<div>${esc(r.spec)} / ${esc(r.mat)} / ${r.len}mm × ${r.qty}本 <button data-remove="${esc(r.id)}">削除</button></div>`).join('')||'残材なし';$('history').innerHTML=st.history.map((h,i)=>`<div>${esc(h.date)} ${esc(h.job)} <button data-load="${i}">呼出</button> <button data-sheet="${i}">指示書</button></div>`).join('')||'履歴なし';}
+$('priority').value=st.priority;$('reuse').checked=st.reuse;
+$('priority').onchange=()=>{st.priority=$('priority').value;specList().forEach(optimize);save();drawSpecs();calc()};$('reuse').onchange=()=>{st.reuse=$('reuse').checked;save();calc()};
+$('invAdd').onclick=()=>{const spec=$('invSpec').value.trim(),mat=$('invMat').value.trim(),len=+$('invLen').value,qty=+$('invQty').value;if(!spec||!mat||!Number.isFinite(len)||len<=0||!Number.isInteger(qty)||qty<1||qty>1000)return alert('規格・材質・長さ・本数を確認');st.inventory.push({id:uid(),spec,mat,len,qty});save();renderInventory();calc()};
+$('inventory').onclick=e=>{if(e.target.dataset.remove&&confirm('在庫を削除しますか？')){st.inventory=st.inventory.filter(r=>r.id!==e.target.dataset.remove);save();renderInventory();calc()}};
+$('finish').onclick=()=>{if(!last.length||last.some(r=>r.err)||!last.some(r=>r.pats.length))return alert('有効な切断計画がありません');if(!confirm('実際の切断が完了し、表示された残材寸法と一致していますか？ 在庫を更新します。'))return;const snapshot=JSON.parse(JSON.stringify({parts:st.parts,specs:st.specs,job:st.job,units:st.units,kerf:st.kerf,trim:st.trim,dstock:st.dstock,minrem:st.minrem}));const report=sheet();for(const r of last)for(const p of r.pats){if(p.source&&p.source!=='manual'){const row=st.inventory.find(x=>x.id===p.source);if(row)row.qty-=p.k*p.m}if(p.left>0&&p.left>=+st.minrem)st.inventory.push({id:uid(),spec:r.spec,mat:st.specs[r.spec].mat,len:Math.round(p.left*1000)/1000,qty:p.k*p.m});}st.inventory=st.inventory.filter(r=>r.qty>0);st.history.unshift({date:new Date().toLocaleString(),job:st.job,snapshot,report});st.parts=[];save();drawParts();drawSpecs();renderInventory();calc();};
+$('history').onclick=e=>{const d=e.target.dataset;if(d.load!==undefined&&confirm('現在の部品リストを履歴で置き換えますか？')){Object.assign(st,JSON.parse(JSON.stringify(st.history[+d.load].snapshot)));save();syncTop();drawParts();drawSpecs();calc()}if(d.sheet!==undefined)download('切断履歴.html',st.history[+d.sheet].report,'text/html')};
+$('backup').onclick=()=>download('cutplan-backup.json',JSON.stringify(st,null,2),'application/json');$('restore').onchange=async()=>{try{const v=JSON.parse(await $('restore').files[0].text());if(!Array.isArray(v.inventory)||!Array.isArray(v.history)||!Array.isArray(v.parts)||!v.specs||!v.inventory.every(r=>typeof r.id==='string'&&typeof r.spec==='string'&&typeof r.mat==='string'&&Number.isFinite(r.len)&&r.len>0&&Number.isInteger(r.qty)&&r.qty>0&&r.qty<=1000))throw Error();if(confirm('現在のデータを上書きしますか？')){localStorage.setItem(KEY,JSON.stringify(v));location.reload()}}catch(e){alert('バックアップ形式が不正です')}};
+syncTop();drawParts();drawSpecs();calc();renderInventory();
+let lw=0;const ro=new ResizeObserver(()=>{const w=$("out").clientWidth;if(Math.abs(w-lw)>8){lw=w;calc()}});ro.observe($("out"));
+
+// Independent export and settings
+function refreshAI(){ $("aiToggle").checked=st.aiEnabled; $("aiStatus").textContent=st.aiEnabled?"AI ON：独立版の接続は準備中です。":"AI OFF：AIへの通信は行いません。"; showFiles(); }
+$("aiToggle").addEventListener("change",()=>{st.aiEnabled=$("aiToggle").checked; if(!st.aiEnabled)ctl?.abort();save();refreshAI()});refreshAI();
+$("ocrDiag").textContent="起動OK：OCRボタンを押してください";
+function download(name,data,type){const url=URL.createObjectURL(new Blob([data],{type}));const a=document.createElement("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)}
+$("dlhtml").hidden=false;$("dlcsv").hidden=false;
+$("dlhtml").onclick=()=>download(`切断指示書_${st.job}.html`,sheet(),"text/html;charset=utf-8");
+$("dlcsv").onclick=()=>download(`切断計画_${st.job}.csv`,csv(),"text/csv;charset=utf-8");
+
+
+}
+</script>
+</body>
+</html>
